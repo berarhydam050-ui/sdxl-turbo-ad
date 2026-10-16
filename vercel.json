@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "echo static",
+  "outputDirectory": ".",
   "functions": {
     "api/generate.js": { "maxDuration": 10 },
     "api/result.js": { "maxDuration": 10 }

@@ -17,7 +17,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  if (!/^[0-9a-f]{36}$/i.test(jobId)) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) {
     res.status(400).json({ error: "Bad job id" });
     return;
   }

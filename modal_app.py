@@ -92,7 +92,7 @@ def cache_weights() -> str:
     memory=16384,
     volumes={"/cache": weights},
     timeout=180,
-    scaledown_window=10,
+    scaledown_window=2,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,

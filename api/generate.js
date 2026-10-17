@@ -14,15 +14,16 @@ module.exports = async function handler(req, res) {
   }
 
   const endpoint = process.env.MODAL_ENDPOINT_URL;
-  const proxyKey = process.env.MODAL_PROXY_KEY;
-  const proxySecret = process.env.MODAL_PROXY_SECRET;
+  const proxyKey = process.env.MODAL_TOKEN_ID;
+  const proxySecret = process.env.MODAL_TOKEN_SECRET;
+
   if (!endpoint || !proxyKey || !proxySecret) {
     sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
-  const prompt = typeof body.prompt === "string" ? body.prompt.replace(/\s+/g, " ").trim() : "";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt || prompt.length > 300) {
     sendJson(res, 400, { error: "Prompt must be 1 to 300 characters" });
     return;
@@ -35,10 +36,10 @@ module.exports = async function handler(req, res) {
       headers: {
         "Content-Type": "application/json",
         "Modal-Key": proxyKey,
-        "Modal-Secret": proxySecret,
+        "Modal-Secret": proxySecret
       },
       body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(10000)
     });
   } catch (error) {
     sendJson(res, 502, { error: "Could not join the line" });

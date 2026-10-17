@@ -1,5 +1,7 @@
 "use strict";
 
+export const maxDuration = 60;
+
 function sendJson(res, status, payload) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
@@ -14,10 +16,7 @@ module.exports = async function handler(req, res) {
   }
 
   const endpoint = process.env.MODAL_ENDPOINT_URL;
-  const proxyKey = process.env.MODAL_TOKEN_ID;
-  const proxySecret = process.env.MODAL_TOKEN_SECRET;
-
-  if (!endpoint || !proxyKey || !proxySecret) {
+  if (!endpoint) {
     sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
@@ -34,12 +33,10 @@ module.exports = async function handler(req, res) {
     upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
-        "Modal-Key": proxyKey,
-        "Modal-Secret": proxySecret
+        "Content-Type": "application/json"
       },
       body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(60000) // Increased to 60 seconds for cold boots
+      signal: AbortSignal.timeout(55000)
     });
   } catch (error) {
     sendJson(res, 502, { error: "Could not join the line" });

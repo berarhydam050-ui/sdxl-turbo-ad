@@ -16,7 +16,10 @@ module.exports = async function handler(req, res) {
   }
 
   const endpoint = process.env.MODAL_ENDPOINT_URL;
-  if (!endpoint) {
+  const proxyKey = process.env.MODAL_TOKEN_ID;
+  const proxySecret = process.env.MODAL_TOKEN_SECRET;
+
+  if (!endpoint || !proxyKey || !proxySecret) {
     sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
@@ -33,7 +36,9 @@ module.exports = async function handler(req, res) {
     upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "Modal-Key": proxyKey,
+        "Modal-Secret": proxySecret
       },
       body: JSON.stringify({ prompt }),
       signal: AbortSignal.timeout(55000)

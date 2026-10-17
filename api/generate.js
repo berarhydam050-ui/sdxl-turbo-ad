@@ -39,7 +39,7 @@ module.exports = async function handler(req, res) {
         "Modal-Secret": proxySecret
       },
       body: JSON.stringify({ prompt }),
-      signal: AbortSignal.timeout(10000)
+      signal: AbortSignal.timeout(60000) // Increased to 60 seconds for cold boots
     });
   } catch (error) {
     sendJson(res, 502, { error: "Could not join the line" });

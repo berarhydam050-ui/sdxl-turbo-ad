@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Stillframe</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
   <style>
     :root {
@@ -100,14 +101,12 @@
   <main>
     <p class="kicker">Shared GPU · Daily Free Allowance</p>
     <h1>Stillframe</h1>
-    <p class="lede">Get 10 free credits daily (5 credits per image). Watch ads anytime to earn +1 credit per ad watched.</p>
-    
+    <p class="lede">Two images are free today. Each image costs 5 credits. A finished rewarded ad adds 1 credit, and the server keeps the count.</p>
     <div class="credit-badge">
-      <div>Credits: <span id="credit-count">10</span></div>
-      <div>•</div>
-      <div>Generations left: <span id="image-count">2</span></div>
+      <div>Credits: <span id="credit-count">—</span></div>
+      <div>·</div>
+      <div>Generations left: <span id="image-count">—</span></div>
     </div>
-
     <form id="form">
       <label for="prompt">Prompt</label>
       <textarea id="prompt" maxlength="300" required placeholder="A brass diving helmet on a sunlit kitchen table, 35mm photo"></textarea>
@@ -123,11 +122,13 @@
     </div>
   </main>
   <script>
-    // Replace with your newly created Rewarded Block ID from Adsgram
     const ADSGRAM_BLOCK_ID = "54560";
-    const COST_PER_IMAGE = 5;
-    const DAILY_FREE_CREDITS = 10;
-
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+    const initData = tg && tg.initData ? tg.initData : "";
     const form = document.getElementById("form");
     const promptEl = document.getElementById("prompt");
     const button = document.getElementById("go");
@@ -139,86 +140,79 @@
     const imageCountEl = document.getElementById("image-count");
     let objectUrl = "";
 
-    // Daily Credit Management System
-    const TODAY_KEY = new Date().toISOString().slice(0, 10);
-    let lastDate = localStorage.getItem("ai_last_date");
-    let credits = parseInt(localStorage.getItem("ai_credits") || String(DAILY_FREE_CREDITS));
-
-    // Reset daily allowance if it's a new day
-    if (lastDate !== TODAY_KEY) {
-      credits = DAILY_FREE_CREDITS;
-      localStorage.setItem("ai_last_date", TODAY_KEY);
-      localStorage.setItem("ai_credits", credits);
-    }
-
-    function updateCreditsUI() {
-      creditCountEl.textContent = credits;
-      imageCountEl.textContent = Math.floor(credits / COST_PER_IMAGE);
-      localStorage.setItem("ai_credits", credits);
-    }
-    updateCreditsUI();
-
     function setStatus(message, kind) {
       statusEl.textContent = message;
       if (kind) statusEl.dataset.kind = kind;
       else delete statusEl.dataset.kind;
     }
 
-    // Rewarded Ad Handler: Watch 1 ad = +1 Credit
+    function showWallet(wallet) {
+      creditCountEl.textContent = wallet.balance;
+      imageCountEl.textContent = wallet.images_left;
+    }
+
+    function authHeaders() {
+      return { "X-Telegram-Init-Data": initData };
+    }
+
+    async function loadCredits() {
+      if (!initData) {
+        setStatus("Open Stillframe from the Telegram bot.", "error");
+        button.disabled = true;
+        adBtn.disabled = true;
+        return;
+      }
+      const response = await fetch("/api/credits", { headers: authHeaders() });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setStatus(payload.error || "Could not read credits", "error");
+        button.disabled = true;
+        return;
+      }
+      showWallet(payload);
+    }
+
     adBtn.addEventListener("click", async function () {
       if (!window.Adsgram) {
         setStatus("AdsGram did not load.", "error");
         return;
       }
+      adBtn.disabled = true;
       try {
         setStatus("Loading ad...");
         await window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show();
-        credits += 1;
-        updateCreditsUI();
-        const remainingForGen = COST_PER_IMAGE - (credits % COST_PER_IMAGE);
-        if (credits % COST_PER_IMAGE === 0) {
-          setStatus("Ad watched! You earned enough credits for 1 new image generation!", "");
-        } else {
-          setStatus(`Ad watched! Added +1 credit. Watch ${remainingForGen} more ad(s) for a full generation.`, "");
-        }
+        const response = await fetch("/api/reward", { method: "POST", headers: authHeaders() });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "Could not add the credit");
+        showWallet(payload);
+        setStatus("Ad finished. 1 credit was added.");
       } catch (error) {
-        setStatus("Ad was closed or failed to load.", "error");
+        setStatus(error.message || "Ad was closed or failed to load.", "error");
+      } finally {
+        adBtn.disabled = false;
       }
     });
 
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (credits < COST_PER_IMAGE) {
-        const needed = COST_PER_IMAGE - credits;
-        setStatus(`Insufficient credits! You need 5 credits per image. Watch ${needed} more ad(s) to generate.`, "error");
-        return;
-      }
-
       const prompt = promptEl.value.replace(/\s+/g, " ").trim();
       if (!prompt) return;
-
-      // Deduct 5 credits for the image generation
-      credits -= COST_PER_IMAGE;
-      updateCreditsUI();
-
       button.disabled = true;
       setStatus("Joining the shared line.");
       let jobId = "";
       try {
         const submitted = await fetch("/api/generate", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt }),
+          headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+          body: JSON.stringify({ prompt })
         });
         const payload = await submitted.json();
+        if (payload.balance !== undefined) showWallet(payload);
         if (!submitted.ok) throw new Error(payload.error || "Could not join the line");
         jobId = payload.job_id;
       } catch (error) {
         setStatus(error.message, "error");
         button.disabled = false;
-        // Refund 5 credits on submission error
-        credits += COST_PER_IMAGE;
-        updateCreditsUI();
         return;
       }
 
@@ -249,6 +243,8 @@
         button.disabled = false;
       }
     });
+
+    loadCredits();
   </script>
 </body>
 </html>

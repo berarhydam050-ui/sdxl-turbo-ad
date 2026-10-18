@@ -3,6 +3,8 @@
   "outputDirectory": ".",
   "functions": {
     "api/generate.js": { "maxDuration": 10 },
-    "api/result.js": { "maxDuration": 10 }
+    "api/result.js": { "maxDuration": 10 },
+    "api/credits.js": { "maxDuration": 10 },
+    "api/reward.js": { "maxDuration": 10 }
   }
 }

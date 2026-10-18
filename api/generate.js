@@ -3,6 +3,9 @@
 const { verifyInitData } = require("../lib/telegram");
 const credits = require("../lib/credits");
 
+const STYLES = new Set(["none", "photo", "anime", "cyberpunk", "3d", "fantasy", "cinematic"]);
+const RATIOS = new Set(["1:1", "9:16", "16:9"]);
+
 function sendJson(res, status, payload) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
@@ -32,8 +35,14 @@ module.exports = async function handler(req, res) {
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const style = STYLES.has(body.style) ? body.style : "";
+  const ratio = RATIOS.has(body.ratio) ? body.ratio : "";
   if (!prompt || prompt.length > 300) {
     sendJson(res, 400, { error: "Prompt must be 1 to 300 characters" });
+    return;
+  }
+  if (!style || !ratio) {
+    sendJson(res, 400, { error: "Choose a style and a size" });
     return;
   }
 
@@ -42,7 +51,7 @@ module.exports = async function handler(req, res) {
     wallet = await credits.spend(user.id);
   } catch (error) {
     if (error.code === "insufficient") {
-      sendJson(res, 402, { error: "Not enough credits. Watch an ad to earn one." });
+      sendJson(res, 402, { error: "Not enough credits. Watch an ad to earn more." });
       return;
     }
     sendJson(res, 502, { error: "Could not check credits" });
@@ -58,7 +67,7 @@ module.exports = async function handler(req, res) {
         "Modal-Key": proxyKey,
         "Modal-Secret": proxySecret
       },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify({ prompt, style, ratio }),
       signal: AbortSignal.timeout(8000)
     });
   } catch (error) {

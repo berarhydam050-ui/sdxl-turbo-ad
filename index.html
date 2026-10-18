@@ -2,163 +2,295 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Stillframe</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0c0d0b;
-      --raise: #161814;
-      --line: #2c2e27;
-      --text: #f3efe4;
-      --muted: #a39e90;
-      --accent: #e85d04;
-      --ink: #1a0d04;
+      --bg: #17212b;
+      --raise: #1e2c3a;
+      --line: #2b5278;
+      --text: #f5f7fa;
+      --muted: #8ea0b5;
+      --accent: #5288c1;
+      --ink: #ffffff;
       --danger: #ffb4a2;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      background:
-        radial-gradient(1000px 420px at 80% -10%, rgba(232, 93, 4, 0.16), transparent 55%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
-      font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      font: 16px/1.45 system-ui, sans-serif;
     }
-    main { width: min(760px, calc(100% - 32px)); margin: 0 auto; padding: 48px 0 72px; }
-    .kicker { margin: 0 0 8px; color: var(--accent); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; }
-    h1 {
-      margin: 0;
-      font-family: Palatino, Georgia, serif;
-      font-size: clamp(40px, 7vw, 68px);
-      font-weight: 500;
-      letter-spacing: -0.03em;
-      line-height: 0.95;
+    main { width: min(760px, calc(100% - 28px)); margin: 0 auto; padding: 28px 0 64px; }
+    .kicker { margin: 0 0 6px; color: var(--accent); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: 40px; font-weight: 650; letter-spacing: -0.03em; }
+    h2 { margin: 28px 0 10px; font-size: 16px; }
+    .lede { color: var(--muted); max-width: 46ch; }
+    .wallet {
+      display: inline-flex; gap: 10px; margin-top: 14px; padding: 8px 14px;
+      border: 1px solid var(--line); border-radius: 999px; background: var(--raise); font-size: 14px;
     }
-    .lede { color: var(--muted); max-width: 52ch; }
-    .credit-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      margin-top: 16px;
-      padding: 8px 16px;
-      background: var(--raise);
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      font-size: 14px;
-      color: var(--text);
-    }
-    .credit-badge span { color: var(--accent); font-weight: 600; }
-    form { display: grid; gap: 12px; margin-top: 20px; }
-    label { font-size: 13px; color: var(--muted); }
+    .wallet strong { color: var(--accent); }
+    .prompt-wrap { position: relative; margin-top: 18px; }
     textarea {
-      width: 100%;
-      min-height: 112px;
-      resize: vertical;
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      background: var(--raise);
-      color: var(--text);
-      padding: 14px 16px;
-      font: inherit;
+      width: 100%; min-height: 96px; resize: vertical; border: 1px solid var(--line);
+      border-radius: 16px; background: var(--raise); color: var(--text); padding: 14px 14px 46px; font: inherit;
     }
     textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
-    .button-group { display: flex; gap: 10px; flex-wrap: wrap; }
-    button {
-      border: 0;
-      border-radius: 999px;
-      background: var(--accent);
-      color: var(--ink);
-      font: 600 15px/1 inherit;
-      padding: 14px 22px;
-      cursor: pointer;
+    .prompt-tools { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+    .row { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 2px; scrollbar-width: none; }
+    .row::-webkit-scrollbar { display: none; }
+    .chip, .tool, .mini {
+      border: 1px solid var(--line); background: var(--raise); color: var(--text);
+      border-radius: 999px; padding: 8px 12px; font: 600 13px/1 inherit; white-space: nowrap; cursor: pointer;
     }
-    button.secondary {
-      background: var(--raise);
-      color: var(--text);
-      border: 1px solid var(--line);
+    .chip[aria-pressed="true"] { background: var(--accent); color: #041018; border-color: transparent; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    button.primary, button.secondary {
+      border: 0; border-radius: 999px; padding: 14px 18px; font: 700 15px/1 inherit; cursor: pointer;
     }
+    button.primary { background: var(--accent); color: #041018; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
     button:disabled { opacity: 0.55; cursor: wait; }
-    #status { min-height: 1.5em; color: var(--muted); font-size: 14px; margin-top: 8px; }
+    #status { min-height: 1.4em; color: var(--muted); font-size: 14px; }
     #status[data-kind="error"] { color: var(--danger); }
-    .frame {
-      margin-top: 8px;
-      border: 1px solid var(--line);
-      border-radius: 18px;
-      background: #090a08;
-      min-height: 320px;
-      display: grid;
-      place-items: center;
-      overflow: hidden;
+    .stage {
+      margin-top: 8px; min-height: 280px; border: 1px solid var(--line); border-radius: 18px;
+      background: #101820; display: grid; place-items: center; overflow: hidden; position: relative;
     }
-    .frame img { width: 100%; height: auto; display: block; }
+    .stage img { width: 100%; height: auto; display: block; }
+    .stage.busy::after {
+      content: ""; position: absolute; inset: 0;
+      background: linear-gradient(100deg, transparent 20%, rgba(82, 136, 193, 0.18) 50%, transparent 80%);
+      background-size: 200% 100%; animation: sheen 1.2s linear infinite;
+    }
+    @keyframes sheen { from { background-position: 100% 0; } to { background-position: -100% 0; } }
     .placeholder { color: var(--muted); padding: 24px; text-align: center; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #101820; }
+    .card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+    .card .meta { padding: 8px; display: grid; gap: 6px; }
+    .card p { margin: 0; color: var(--muted); font-size: 12px; }
+    .card .mini { padding: 7px 8px; }
+    .empty { color: var(--muted); }
   </style>
 </head>
 <body>
   <main>
-    <p class="kicker">Shared GPU · Daily Free Allowance</p>
+    <p class="kicker">Stillframe studio</p>
     <h1>Stillframe</h1>
-    <p class="lede">Two images are free today. Each image costs 5 credits. A finished rewarded ad adds 1 credit, and the server keeps the count.</p>
-    <div class="credit-badge">
-      <div>Credits: <span id="credit-count">—</span></div>
-      <div>·</div>
-      <div>Generations left: <span id="image-count">—</span></div>
-    </div>
-    <form id="form">
-      <label for="prompt">Prompt</label>
-      <textarea id="prompt" maxlength="300" required placeholder="A brass diving helmet on a sunlit kitchen table, 35mm photo"></textarea>
-      <div class="button-group">
-        <button id="go" type="submit">Generate Image (5 Credits)</button>
-        <button id="ad-btn" type="button" class="secondary">Watch Ad (+1 Credit)</button>
+    <p class="lede">Two images are free today. An image costs 5 credits. A finished ad adds 3 credits. You can generate before you ever watch an ad.</p>
+    <div class="wallet">Credits <strong id="credit-count">—</strong> · Images left <strong id="image-count">—</strong></div>
+    <div class="prompt-wrap">
+      <textarea id="prompt" maxlength="300" placeholder="Describe the picture"></textarea>
+      <div class="prompt-tools">
+        <button class="tool" id="enhance" type="button">Enhance</button>
+        <button class="tool" id="clear" type="button">Clear</button>
       </div>
-    </form>
-    <p id="status" role="status"></p>
-    <div class="frame">
-      <p class="placeholder" id="placeholder">The image lands here.</p>
-      <img id="result" alt="" hidden>
     </div>
+    <div class="row" id="ideas"></div>
+    <div class="row" id="styles"></div>
+    <div class="row" id="ratios"></div>
+    <div class="actions">
+      <button class="primary" id="go" type="button">Generate image</button>
+      <button class="secondary" id="ad-btn" type="button">Watch ad (+3 credits)</button>
+    </div>
+    <p id="status" role="status"></p>
+    <div class="stage" id="stage"><p class="placeholder" id="placeholder">Pick an idea, or write your own. The picture lands here.</p><img id="result" alt="" hidden></div>
+    <h2>On this phone</h2>
+    <div class="grid" id="gallery"></div>
+    <p class="empty" id="empty">Nothing saved yet. Finished pictures stay here after you close the app.</p>
   </main>
   <script>
     const ADSGRAM_BLOCK_ID = "54560";
+    const IDEAS = [
+      "Cyberpunk samurai in rain",
+      "Cute 3D panda chef",
+      "A brass diving helmet on a sunlit table",
+      "Moonlit temple and a red fox",
+      "Portrait of an astronaut in a wheat field"
+    ];
+    const STYLES = [
+      ["none", "No style"],
+      ["photo", "Photorealistic"],
+      ["anime", "Anime"],
+      ["cyberpunk", "Cyberpunk"],
+      ["3d", "3D render"],
+      ["fantasy", "Fantasy"],
+      ["cinematic", "Cinematic"]
+    ];
+    const RATIOS = [["1:1", "Square"], ["9:16", "Story"], ["16:9", "Wide"]];
     const tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
       tg.ready();
       tg.expand();
+      const theme = tg.themeParams || {};
+      if (theme.bg_color) document.documentElement.style.setProperty("--bg", theme.bg_color);
+      if (theme.secondary_bg_color) document.documentElement.style.setProperty("--raise", theme.secondary_bg_color);
+      if (theme.text_color) document.documentElement.style.setProperty("--text", theme.text_color);
+      if (theme.hint_color) document.documentElement.style.setProperty("--muted", theme.hint_color);
+      if (theme.button_color) document.documentElement.style.setProperty("--accent", theme.button_color);
     }
     const initData = tg && tg.initData ? tg.initData : "";
-    const form = document.getElementById("form");
     const promptEl = document.getElementById("prompt");
-    const button = document.getElementById("go");
+    const go = document.getElementById("go");
     const adBtn = document.getElementById("ad-btn");
     const statusEl = document.getElementById("status");
     const result = document.getElementById("result");
     const placeholder = document.getElementById("placeholder");
-    const creditCountEl = document.getElementById("credit-count");
-    const imageCountEl = document.getElementById("image-count");
+    const stage = document.getElementById("stage");
+    const galleryEl = document.getElementById("gallery");
+    const emptyEl = document.getElementById("empty");
+    let style = "none";
+    let ratio = "1:1";
     let objectUrl = "";
 
+    function tap() {
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
+    }
     function setStatus(message, kind) {
       statusEl.textContent = message;
       if (kind) statusEl.dataset.kind = kind;
       else delete statusEl.dataset.kind;
     }
-
     function showWallet(wallet) {
-      creditCountEl.textContent = wallet.balance;
-      imageCountEl.textContent = wallet.images_left;
+      document.getElementById("credit-count").textContent = wallet.balance;
+      document.getElementById("image-count").textContent = wallet.images_left;
     }
+    function authHeaders() { return { "X-Telegram-Init-Data": initData }; }
+    function mark(group, value) {
+      group.querySelectorAll(".chip").forEach((chip) => {
+        chip.setAttribute("aria-pressed", chip.dataset.value === value ? "true" : "false");
+      });
+    }
+    function chips(parent, items, current, assign) {
+      items.forEach((item) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "chip";
+        button.dataset.value = item[0];
+        button.textContent = item[1];
+        button.addEventListener("click", () => { tap(); assign(item[0]); mark(parent, item[0]); });
+        parent.appendChild(button);
+      });
+      mark(parent, current);
+    }
+    IDEAS.forEach((idea) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "chip";
+      button.textContent = idea;
+      button.addEventListener("click", () => { tap(); promptEl.value = idea; });
+      document.getElementById("ideas").appendChild(button);
+    });
+    chips(document.getElementById("styles"), STYLES, style, (value) => { style = value; });
+    chips(document.getElementById("ratios"), RATIOS, ratio, (value) => { ratio = value; });
 
-    function authHeaders() {
-      return { "X-Telegram-Init-Data": initData };
+    document.getElementById("clear").addEventListener("click", () => { tap(); promptEl.value = ""; });
+    document.getElementById("enhance").addEventListener("click", () => {
+      tap();
+      const extra = "highly detailed, coherent lighting";
+      const current = promptEl.value.trim();
+      if (!current) { promptEl.value = extra; return; }
+      if (!current.toLowerCase().includes(extra)) promptEl.value = current + ", " + extra;
+    });
+
+    function db() {
+      return new Promise((resolve, reject) => {
+        const open = indexedDB.open("stillframe", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("images", { keyPath: "id" });
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+    }
+    async function savedImages() {
+      const base = await db();
+      return new Promise((resolve, reject) => {
+        const request = base.transaction("images").objectStore("images").getAll();
+        request.onsuccess = () => resolve(request.result.sort((a, b) => b.created - a.created));
+        request.onerror = () => reject(request.error);
+      });
+    }
+    async function saveImage(record) {
+      const base = await db();
+      await new Promise((resolve, reject) => {
+        const request = base.transaction("images", "readwrite").objectStore("images").put(record);
+        request.onsuccess = () => resolve();
+        request.onerror = () => reject(request.error);
+      });
+      const all = await savedImages();
+      const extras = all.slice(24);
+      if (!extras.length) return;
+      const writer = (await db()).transaction("images", "readwrite").objectStore("images");
+      extras.forEach((item) => writer.delete(item.id));
+    }
+    function download(item) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(item.blob);
+      link.download = "stillframe.png";
+      link.click();
+    }
+    async function share(item) {
+      const file = new File([item.blob], "stillframe.png", { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], text: item.prompt });
+        return;
+      }
+      const link = "https://t.me/share/url?text=" + encodeURIComponent(item.prompt);
+      if (tg) tg.openTelegramLink(link);
+      else window.open(link, "_blank");
+    }
+    async function drawGallery() {
+      const items = await savedImages();
+      galleryEl.replaceChildren();
+      emptyEl.hidden = items.length > 0;
+      items.forEach((item) => {
+        const card = document.createElement("article");
+        card.className = "card";
+        const img = document.createElement("img");
+        img.src = URL.createObjectURL(item.blob);
+        img.alt = item.prompt;
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const caption = document.createElement("p");
+        caption.textContent = new Date(item.created).toLocaleString();
+        const remix = document.createElement("button");
+        remix.className = "mini";
+        remix.type = "button";
+        remix.textContent = "Remix";
+        remix.addEventListener("click", () => {
+          tap();
+          promptEl.value = item.prompt;
+          style = item.style;
+          ratio = item.ratio;
+          mark(document.getElementById("styles"), style);
+          mark(document.getElementById("ratios"), ratio);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        });
+        const save = document.createElement("button");
+        save.className = "mini";
+        save.type = "button";
+        save.textContent = "Download";
+        save.addEventListener("click", () => { tap(); download(item); });
+        const send = document.createElement("button");
+        send.className = "mini";
+        send.type = "button";
+        send.textContent = "Share";
+        send.addEventListener("click", () => { tap(); share(item).catch(() => setStatus("Could not share this picture.", "error")); });
+        meta.append(caption, remix, save, send);
+        card.append(img, meta);
+        galleryEl.appendChild(card);
+      });
     }
 
     async function loadCredits() {
       if (!initData) {
-        setStatus("Open Stillframe from the Telegram bot.", "error");
-        button.disabled = true;
+        setStatus("Open Stillframe from the Telegram bot. The two free images work there without an ad.", "error");
+        go.disabled = true;
         adBtn.disabled = true;
         return;
       }
@@ -166,45 +298,44 @@
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         setStatus(payload.error || "Could not read credits", "error");
-        button.disabled = true;
+        go.disabled = true;
         return;
       }
       showWallet(payload);
     }
 
-    adBtn.addEventListener("click", async function () {
-      if (!window.Adsgram) {
-        setStatus("AdsGram did not load.", "error");
-        return;
-      }
+    adBtn.addEventListener("click", async () => {
+      tap();
+      if (!window.Adsgram) { setStatus("No ad available right now. Please try again later.", "error"); return; }
       adBtn.disabled = true;
       try {
-        setStatus("Loading ad...");
+        setStatus("Loading ad.");
         await window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show();
         const response = await fetch("/api/reward", { method: "POST", headers: authHeaders() });
         const payload = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || "Could not add the credit");
+        if (!response.ok) throw new Error(payload.error || "Could not add the credits");
         showWallet(payload);
-        setStatus("Ad finished. 1 credit was added.");
+        setStatus("Ad finished. Balance is now " + payload.balance + " credits.");
       } catch (error) {
-        setStatus(error.message || "Ad was closed or failed to load.", "error");
+        setStatus(error.message || "No ad available right now. Please try again later.", "error");
       } finally {
         adBtn.disabled = false;
       }
     });
 
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
+    go.addEventListener("click", async () => {
+      tap();
       const prompt = promptEl.value.replace(/\s+/g, " ").trim();
-      if (!prompt) return;
-      button.disabled = true;
+      if (!prompt) { setStatus("Write a prompt, or tap an idea.", "error"); return; }
+      go.disabled = true;
+      stage.classList.add("busy");
       setStatus("Joining the shared line.");
       let jobId = "";
       try {
         const submitted = await fetch("/api/generate", {
           method: "POST",
           headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
-          body: JSON.stringify({ prompt })
+          body: JSON.stringify({ prompt, style, ratio })
         });
         const payload = await submitted.json();
         if (payload.balance !== undefined) showWallet(payload);
@@ -212,38 +343,39 @@
         jobId = payload.job_id;
       } catch (error) {
         setStatus(error.message, "error");
-        button.disabled = false;
+        go.disabled = false;
+        stage.classList.remove("busy");
         return;
       }
-
-      setStatus("GPU is processing your image in the background.");
       try {
         let blob = null;
         for (let i = 0; i < 45; i++) {
           const ready = await fetch("/api/result?job_id=" + encodeURIComponent(jobId));
-          if (ready.status === 200) {
-            blob = await ready.blob();
-            break;
-          }
+          if (ready.status === 200) { blob = await ready.blob(); break; }
           if (ready.status !== 204) throw new Error("Generation failed");
-          setStatus("Still in the shared line.");
+          setStatus(i < 8 ? "The GPU is waking. The first picture after a quiet period is the slow one." : "Still in the shared line.");
           await new Promise((resolve) => setTimeout(resolve, 1000));
         }
         if (!blob) throw new Error("Timed out. Try again in a moment.");
+        await saveImage({ id: jobId, prompt, style, ratio, created: Date.now(), blob });
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         objectUrl = URL.createObjectURL(blob);
         result.src = objectUrl;
         result.alt = prompt;
         result.hidden = false;
         placeholder.hidden = true;
+        await drawGallery();
         setStatus("Done.");
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
       } catch (error) {
         setStatus(error.message, "error");
       } finally {
-        button.disabled = false;
+        go.disabled = false;
+        stage.classList.remove("busy");
       }
     });
 
+    drawGallery().catch(() => {});
     loadCredits();
   </script>
 </body>

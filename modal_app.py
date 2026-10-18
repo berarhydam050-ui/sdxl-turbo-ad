@@ -11,6 +11,16 @@ WEIGHTS_DIR = "/cache/sdxl-turbo"
 READY_MARKER = "/cache/sdxl-turbo/.complete"
 MODEL_ID = "stabilityai/sdxl-turbo"
 MAX_PENDING = 40
+SIZES = {"1:1": (512, 512), "9:16": (448, 768), "16:9": (768, 448)}
+STYLES = {
+    "none": "",
+    "photo": "photorealistic, natural light, sharp detail",
+    "anime": "anime style, clean lineart, vibrant color",
+    "cyberpunk": "cyberpunk, neon rain, night city",
+    "3d": "3d render, soft studio light",
+    "fantasy": "fantasy illustration, painterly, dramatic light",
+    "cinematic": "cinematic still, film grain, wide lighting",
+}
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
@@ -87,7 +97,7 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="L4",
+    gpu="T4",
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},
@@ -119,7 +129,7 @@ class SDXLTurbo:
         pipe.set_progress_bar_config(disable=True)
         self.pipe = pipe.to("cuda")
 
-    def _png(self, prompt: str) -> bytes:
+    def _png(self, prompt: str, width: int, height: int) -> bytes:
         import torch
 
         with torch.inference_mode():
@@ -127,19 +137,19 @@ class SDXLTurbo:
                 prompt=prompt,
                 num_inference_steps=1,
                 guidance_scale=0.0,
-                width=512,
-                height=512,
+                width=width,
+                height=height,
             ).images[0]
         buffer = io.BytesIO()
-        picture.save(buffer, format="PNG", compress_level=1)
+        picture.save(buffer, format="PNG", compress_level=6)
         return buffer.getvalue()
 
     @modal.method()
-    def generate(self, job_id: str, prompt: str) -> None:
+    def generate(self, job_id: str, prompt: str, width: int, height: int) -> None:
         try:
             store[job_id] = {
                 "ok": True,
-                "png": base64.b64encode(self._png(prompt)).decode("ascii"),
+                "png": base64.b64encode(self._png(prompt, width, height)).decode("ascii"),
             }
         except Exception:
             store[job_id] = {"ok": False}
@@ -153,15 +163,22 @@ def submit(body: dict):
     from fastapi import HTTPException
 
     prompt = normalize_prompt(str(body.get("prompt", "")))
+    style = str(body.get("style") or "none")
+    ratio = str(body.get("ratio") or "1:1")
     if not prompt or len(prompt) > 300:
         raise HTTPException(status_code=400, detail="Prompt must be 1 to 300 characters")
+    if style not in STYLES or ratio not in SIZES:
+        raise HTTPException(status_code=400, detail="Bad style or size")
+    suffix = STYLES[style]
+    final_prompt = normalize_prompt(prompt + (" " + suffix if suffix else ""))
+    width, height = SIZES[ratio]
     pending = pending_count()
     if pending >= MAX_PENDING:
         raise HTTPException(status_code=429, detail="Line is full")
     job_id = str(uuid.uuid4())
     stats["pending"] = pending + 1
     try:
-        SDXLTurbo().generate.spawn(job_id, prompt)
+        SDXLTurbo().generate.spawn(job_id, final_prompt, width, height)
     except Exception:
         stats["pending"] = pending
         raise

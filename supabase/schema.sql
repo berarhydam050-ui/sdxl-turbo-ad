@@ -1,5 +1,6 @@
 -- Run this once in the Supabase SQL editor.
 -- The public anon key cannot call these functions. Only the service role can.
+-- Each finished rewarded ad adds 3 credits.
 
 create table if not exists public.wallets (
   telegram_id bigint primary key,
@@ -91,7 +92,7 @@ declare
 begin
   perform public.ensure_wallet(p_id);
   update public.wallets
-  set balance = balance + 1,
+  set balance = balance + 3,
       rewards_today = rewards_today + 1,
       last_reward_at = now()
   where telegram_id = p_id

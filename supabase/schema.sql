@@ -1,7 +1,9 @@
--- Run this once in the Supabase SQL editor.
--- The public anon key cannot call these functions. Only the service role can.
--- Each finished rewarded ad adds 3 credits.
+-- ============================================================
+-- Stillframe / PicLumen-style schema
+-- Run this once in the Supabase SQL Editor
+-- ============================================================
 
+-- 1. Wallets (keep existing Telegram support)
 create table if not exists public.wallets (
   telegram_id bigint primary key,
   balance integer not null default 10 check (balance >= 0),
@@ -114,3 +116,97 @@ grant execute on function public.ensure_wallet(bigint) to service_role;
 grant execute on function public.spend_credits(bigint, integer) to service_role;
 grant execute on function public.refund_credits(bigint, integer) to service_role;
 grant execute on function public.grant_reward(bigint) to service_role;
+
+-- ============================================================
+-- 2. NEW: Google / email users + image gallery
+-- ============================================================
+
+-- Profiles (linked to Supabase Auth)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text,
+  display_name text,
+  avatar_url text,
+  credits integer not null default 20 check (credits >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.profiles enable row level security;
+
+create policy "Users can view own profile"
+  on public.profiles for select
+  using (auth.uid() = id);
+
+create policy "Users can update own profile"
+  on public.profiles for update
+  using (auth.uid() = id);
+
+-- Auto-create profile on signup
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, email, display_name, avatar_url)
+  values (
+    new.id,
+    new.email,
+    coalesce(new.raw_user_meta_data->>'full_name', new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
+    new.raw_user_meta_data->>'avatar_url'
+  );
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();
+
+-- Images table
+create table if not exists public.images (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  prompt text not null,
+  style text not null default 'none',
+  ratio text not null default '1:1',
+  storage_path text not null,
+  public_url text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists images_user_id_idx on public.images(user_id);
+create index if not exists images_created_at_idx on public.images(created_at desc);
+
+alter table public.images enable row level security;
+
+create policy "Users can view own images"
+  on public.images for select
+  using (auth.uid() = user_id);
+
+create policy "Users can insert own images"
+  on public.images for insert
+  with check (auth.uid() = user_id);
+
+create policy "Users can delete own images"
+  on public.images for delete
+  using (auth.uid() = user_id);
+
+-- Storage bucket (run in Storage or via SQL)
+-- insert into storage.buckets (id, name, public) values ('creations', 'creations', true)
+-- on conflict do nothing;
+
+-- Storage policies (run after creating the bucket)
+-- create policy "Users can upload own creations"
+--   on storage.objects for insert
+--   with check (bucket_id = 'creations' and auth.uid()::text = (storage.foldername(name))[1]);
+
+-- create policy "Anyone can view creations"
+--   on storage.objects for select
+--   using (bucket_id = 'creations');
+
+-- create policy "Users can delete own creations"
+--   on storage.objects for delete
+--   using (bucket_id = 'creations' and auth.uid()::text = (storage.foldername(name))[1]);

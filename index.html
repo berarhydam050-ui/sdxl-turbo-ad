@@ -37,7 +37,20 @@
       line-height: 0.95;
     }
     .lede { color: var(--muted); max-width: 52ch; }
-    form { display: grid; gap: 12px; margin-top: 28px; }
+    .credit-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 16px;
+      padding: 8px 16px;
+      background: var(--raise);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      font-size: 14px;
+      color: var(--text);
+    }
+    .credit-badge span { color: var(--accent); font-weight: 600; }
+    form { display: grid; gap: 12px; margin-top: 20px; }
     label { font-size: 13px; color: var(--muted); }
     textarea {
       width: 100%;
@@ -51,8 +64,8 @@
       font: inherit;
     }
     textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .button-group { display: flex; gap: 10px; flex-wrap: wrap; }
     button {
-      justify-self: start;
       border: 0;
       border-radius: 999px;
       background: var(--accent);
@@ -61,8 +74,13 @@
       padding: 14px 22px;
       cursor: pointer;
     }
+    button.secondary {
+      background: var(--raise);
+      color: var(--text);
+      border: 1px solid var(--line);
+    }
     button:disabled { opacity: 0.55; cursor: wait; }
-    #status { min-height: 1.5em; color: var(--muted); font-size: 14px; }
+    #status { min-height: 1.5em; color: var(--muted); font-size: 14px; margin-top: 8px; }
     #status[data-kind="error"] { color: var(--danger); }
     .frame {
       margin-top: 8px;
@@ -80,13 +98,23 @@
 </head>
 <body>
   <main>
-    <p class="kicker">Shared GPU · ad while you wait</p>
+    <p class="kicker">Shared GPU · Daily Free Allowance</p>
     <h1>Stillframe</h1>
-    <p class="lede">Your spot is taken on one shared GPU, then a full-screen ad plays. The first boot of a quiet period is the slow part. People who click together share that boot.</p>
+    <p class="lede">Get 10 free credits daily (5 credits per image). Watch ads anytime to earn +1 credit per ad watched.</p>
+    
+    <div class="credit-badge">
+      <div>Credits: <span id="credit-count">10</span></div>
+      <div>•</div>
+      <div>Generations left: <span id="image-count">2</span></div>
+    </div>
+
     <form id="form">
       <label for="prompt">Prompt</label>
       <textarea id="prompt" maxlength="300" required placeholder="A brass diving helmet on a sunlit kitchen table, 35mm photo"></textarea>
-      <button id="go" type="submit">Watch ad and generate</button>
+      <div class="button-group">
+        <button id="go" type="submit">Generate Image (5 Credits)</button>
+        <button id="ad-btn" type="button" class="secondary">Watch Ad (+1 Credit)</button>
+      </div>
     </form>
     <p id="status" role="status"></p>
     <div class="frame">
@@ -95,14 +123,40 @@
     </div>
   </main>
   <script>
-    const ADSGRAM_BLOCK_ID = "int-54413";
+    // Replace with your newly created Rewarded Block ID from Adsgram
+    const ADSGRAM_BLOCK_ID = "YOUR_REWARDED_BLOCK_ID";
+    const COST_PER_IMAGE = 5;
+    const DAILY_FREE_CREDITS = 10;
+
     const form = document.getElementById("form");
     const promptEl = document.getElementById("prompt");
     const button = document.getElementById("go");
+    const adBtn = document.getElementById("ad-btn");
     const statusEl = document.getElementById("status");
     const result = document.getElementById("result");
     const placeholder = document.getElementById("placeholder");
+    const creditCountEl = document.getElementById("credit-count");
+    const imageCountEl = document.getElementById("image-count");
     let objectUrl = "";
+
+    // Daily Credit Management System
+    const TODAY_KEY = new Date().toISOString().slice(0, 10);
+    let lastDate = localStorage.getItem("ai_last_date");
+    let credits = parseInt(localStorage.getItem("ai_credits") || String(DAILY_FREE_CREDITS));
+
+    // Reset daily allowance if it's a new day
+    if (lastDate !== TODAY_KEY) {
+      credits = DAILY_FREE_CREDITS;
+      localStorage.setItem("ai_last_date", TODAY_KEY);
+      localStorage.setItem("ai_credits", credits);
+    }
+
+    function updateCreditsUI() {
+      creditCountEl.textContent = credits;
+      imageCountEl.textContent = Math.floor(credits / COST_PER_IMAGE);
+      localStorage.setItem("ai_credits", credits);
+    }
+    updateCreditsUI();
 
     function setStatus(message, kind) {
       statusEl.textContent = message;
@@ -110,18 +164,42 @@
       else delete statusEl.dataset.kind;
     }
 
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      const prompt = promptEl.value.replace(/\s+/g, " ").trim();
-      if (!prompt) return;
-      if (!ADSGRAM_BLOCK_ID.startsWith("int-") || ADSGRAM_BLOCK_ID.includes("REPLACE_ME")) {
-        setStatus("Set your int- block id in index.html first.", "error");
-        return;
-      }
+    // Rewarded Ad Handler: Watch 1 ad = +1 Credit
+    adBtn.addEventListener("click", async function () {
       if (!window.Adsgram) {
         setStatus("AdsGram did not load.", "error");
         return;
       }
+      try {
+        setStatus("Loading ad...");
+        await window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show();
+        credits += 1;
+        updateCreditsUI();
+        const remainingForGen = COST_PER_IMAGE - (credits % COST_PER_IMAGE);
+        if (credits % COST_PER_IMAGE === 0) {
+          setStatus("Ad watched! You earned enough credits for 1 new image generation!", "");
+        } else {
+          setStatus(`Ad watched! Added +1 credit. Watch ${remainingForGen} more ad(s) for a full generation.`, "");
+        }
+      } catch (error) {
+        setStatus("Ad was closed or failed to load.", "error");
+      }
+    });
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (credits < COST_PER_IMAGE) {
+        const needed = COST_PER_IMAGE - credits;
+        setStatus(`Insufficient credits! You need 5 credits per image. Watch ${needed} more ad(s) to generate.`, "error");
+        return;
+      }
+
+      const prompt = promptEl.value.replace(/\s+/g, " ").trim();
+      if (!prompt) return;
+
+      // Deduct 5 credits for the image generation
+      credits -= COST_PER_IMAGE;
+      updateCreditsUI();
 
       button.disabled = true;
       setStatus("Joining the shared line.");
@@ -138,17 +216,13 @@
       } catch (error) {
         setStatus(error.message, "error");
         button.disabled = false;
+        // Refund 5 credits on submission error
+        credits += COST_PER_IMAGE;
+        updateCreditsUI();
         return;
       }
 
-      setStatus("Playing the ad. The GPU is working behind it.");
-      try {
-        await window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show();
-      } catch (error) {
-        setStatus("No ad was shown. The image may still finish in the line.", "error");
-      }
-
-      setStatus("Ad finished. Checking the line.");
+      setStatus("GPU is processing your image in the background.");
       try {
         let blob = null;
         for (let i = 0; i < 45; i++) {

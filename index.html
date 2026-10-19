@@ -2,11 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-  <title>Stillframe — AI Image Studio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <title>Stillframe</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       color-scheme: dark;
@@ -23,11 +22,12 @@
       --pink: #ec4899;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
+    html, body {
       background: var(--bg);
       color: var(--text);
       font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      min-height: 100dvh;
+      min-height: 100%;
+      height: 100%;
       overflow-x: hidden;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
@@ -39,18 +39,19 @@
       background: none;
       color: inherit;
       -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
     }
     img { max-width: 100%; display: block; }
 
     .app {
       max-width: 480px;
       margin: 0 auto;
-      min-height: 100dvh;
+      min-height: 100%;
+      padding-bottom: 92px;
       position: relative;
-      padding-bottom: 90px;
     }
 
-    /* Top bar */
     .topbar {
       position: sticky;
       top: 0;
@@ -59,7 +60,7 @@
       align-items: center;
       justify-content: space-between;
       padding: 12px 16px;
-      background: rgba(10,10,15,0.9);
+      background: rgba(10,10,15,0.92);
       backdrop-filter: blur(16px);
       border-bottom: 1px solid var(--line);
     }
@@ -79,7 +80,6 @@
       place-items: center;
       font-size: 16px;
     }
-    .top-actions { display: flex; gap: 8px; align-items: center; }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -92,23 +92,10 @@
       font-weight: 600;
     }
     .pill strong { color: var(--accent2); }
-    .avatar {
-      width: 34px;
-      height: 34px;
-      border-radius: 50%;
-      background: var(--raise);
-      border: 2px solid var(--line);
-      display: grid;
-      place-items: center;
-      font-weight: 700;
-      font-size: 13px;
-    }
 
-    /* Views */
     .view { display: none; padding: 16px; }
-    .view.active { display: block; }
+    .view.on { display: block; }
 
-    /* Home */
     .hero {
       text-align: center;
       padding: 24px 8px 18px;
@@ -134,25 +121,20 @@
       text-transform: uppercase;
       color: var(--muted);
       margin: 22px 0 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
     }
 
-    /* Single Image tool card */
     .tool-card {
       width: 100%;
       background: var(--surface);
       border: 1px solid var(--line);
       border-radius: 18px;
       padding: 20px 16px;
-      text-align: left;
       display: flex;
       align-items: center;
       gap: 16px;
-      transition: transform 0.12s;
+      text-align: left;
     }
-    .tool-card:active { transform: scale(0.98); }
+    .tool-card:active { opacity: 0.85; }
     .tool-card .icon {
       width: 52px;
       height: 52px;
@@ -163,17 +145,9 @@
       font-size: 24px;
       flex-shrink: 0;
     }
-    .tool-card h3 {
-      font-size: 17px;
-      font-weight: 700;
-      margin-bottom: 2px;
-    }
-    .tool-card p {
-      font-size: 13px;
-      color: var(--muted);
-    }
+    .tool-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
+    .tool-card p { font-size: 13px; color: var(--muted); }
 
-    /* Create */
     .prompt-box {
       background: var(--surface);
       border: 1px solid var(--line);
@@ -183,7 +157,7 @@
     }
     .prompt-box textarea {
       width: 100%;
-      min-height: 88px;
+      min-height: 90px;
       resize: none;
       background: transparent;
       border: none;
@@ -191,11 +165,7 @@
       font: inherit;
       outline: none;
     }
-    .prompt-tools {
-      display: flex;
-      gap: 8px;
-      margin-top: 8px;
-    }
+    .prompt-tools { display: flex; gap: 8px; margin-top: 8px; }
     .chip {
       padding: 8px 14px;
       border-radius: 999px;
@@ -205,8 +175,7 @@
       font-weight: 600;
       white-space: nowrap;
     }
-    .chip.active,
-    .chip[aria-pressed="true"] {
+    .chip.on {
       background: var(--accent);
       border-color: transparent;
       color: #fff;
@@ -216,7 +185,6 @@
       gap: 8px;
       overflow-x: auto;
       padding: 4px 0 12px;
-      scrollbar-width: none;
       -webkit-overflow-scrolling: touch;
     }
     .row-scroll::-webkit-scrollbar { display: none; }
@@ -229,13 +197,8 @@
       color: #fff;
       font-weight: 700;
       font-size: 16px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 8px 24px rgba(124, 92, 252, 0.35);
     }
-    .gen-btn:disabled { opacity: 0.55; }
+    .gen-btn:disabled { opacity: 0.5; }
     .ad-btn {
       width: 100%;
       margin-top: 10px;
@@ -249,7 +212,7 @@
 
     .stage {
       margin-top: 16px;
-      min-height: 280px;
+      min-height: 260px;
       border-radius: 20px;
       background: var(--surface);
       border: 1px solid var(--line);
@@ -258,7 +221,7 @@
       overflow: hidden;
       position: relative;
     }
-    .stage img { width: 100%; height: auto; }
+    .stage img { width: 100%; }
     .stage.busy::after {
       content: "";
       position: absolute;
@@ -279,16 +242,16 @@
     }
 
     #status {
-      min-height: 1.3em;
+      min-height: 1.4em;
       font-size: 13px;
       color: var(--muted);
       margin-top: 10px;
       text-align: center;
+      word-break: break-word;
     }
-    #status.error { color: var(--danger); }
+    #status.err { color: var(--danger); }
     #status.ok { color: var(--success); }
 
-    /* Gallery */
     .gallery-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -305,18 +268,14 @@
       aspect-ratio: 1;
       object-fit: cover;
     }
-    .g-meta {
-      padding: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .g-meta { padding: 8px; }
     .g-meta p {
       font-size: 11px;
       color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      margin-bottom: 6px;
     }
     .g-actions { display: flex; gap: 4px; }
     .g-actions button {
@@ -327,16 +286,14 @@
       font-size: 11px;
       font-weight: 600;
     }
-    .g-actions button.del { color: var(--danger); }
+    .g-actions .del { color: var(--danger); }
 
-    .empty-state {
+    .empty {
       text-align: center;
       padding: 48px 16px;
       color: var(--muted);
     }
-    .empty-state .big { font-size: 40px; margin-bottom: 12px; }
 
-    /* Account */
     .google-btn {
       width: 100%;
       padding: 14px;
@@ -345,32 +302,25 @@
       color: #111;
       font-weight: 700;
       font-size: 15px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
       margin-top: 14px;
     }
-    .google-btn svg { width: 20px; height: 20px; }
 
-    /* Bottom nav */
     .bottom-nav {
       position: fixed;
       bottom: 0;
       left: 0;
       right: 0;
-      z-index: 50;
+      z-index: 60;
       max-width: 480px;
       margin: 0 auto;
       display: flex;
       align-items: center;
       justify-content: space-around;
-      padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
-      background: rgba(10,10,15,0.95);
-      backdrop-filter: blur(20px);
+      padding: 8px 2px calc(8px + env(safe-area-inset-bottom, 0px));
+      background: rgba(10,10,15,0.96);
       border-top: 1px solid var(--line);
     }
-    .nav-item {
+    .nav-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -378,14 +328,11 @@
       font-size: 10px;
       font-weight: 600;
       color: var(--muted);
-      min-width: 52px;
-      padding: 6px 4px;
+      min-width: 48px;
+      padding: 6px 2px;
     }
-    .nav-item.active { color: var(--accent2); }
-    .nav-item .ni {
-      font-size: 20px;
-      line-height: 1;
-    }
+    .nav-btn.on { color: var(--accent2); }
+    .nav-btn .ico { font-size: 20px; line-height: 1; }
     .nav-create {
       width: 54px;
       height: 54px;
@@ -395,9 +342,9 @@
       place-items: center;
       font-size: 24px;
       color: #fff;
-      box-shadow: 0 6px 20px rgba(124,92,252,0.45);
-      margin-top: -20px;
+      margin-top: -18px;
       border: 4px solid var(--bg);
+      box-shadow: 0 6px 20px rgba(124,92,252,0.4);
       flex-shrink: 0;
     }
 
@@ -408,45 +355,38 @@
       transform: translateX(-50%);
       background: var(--raise);
       border: 1px solid var(--line);
-      padding: 10px 18px;
+      padding: 10px 16px;
       border-radius: 12px;
       font-size: 13px;
       z-index: 90;
       opacity: 0;
-      transition: opacity 0.25s;
+      transition: opacity 0.2s;
       pointer-events: none;
-      white-space: nowrap;
+      max-width: 90%;
+      text-align: center;
     }
     .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
   <div class="app">
-    <!-- TOP BAR -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">✦</div>
         Stillframe
       </div>
-      <div class="top-actions">
-        <div class="pill">
-          <span>⚡</span> <strong id="credit-count">—</strong>
-        </div>
-        <button class="avatar" id="avatar-btn" type="button">
-          <span id="avatar-letter">?</span>
-        </button>
-      </div>
+      <div class="pill">⚡ <strong id="credits">—</strong></div>
     </header>
 
     <!-- HOME -->
-    <div class="view active" id="view-home">
+    <div class="view on" id="home">
       <div class="hero">
         <h1>Create anything with AI</h1>
         <p>Images in under a second. Free daily credits. Ad-supported.</p>
       </div>
 
-      <div class="section-title">🤖 AI Tools</div>
-      <button class="tool-card" id="go-create" type="button">
+      <div class="section-title">AI Tools</div>
+      <button class="tool-card" id="btn-image" type="button">
         <div class="icon">🖼️</div>
         <div>
           <h3>Image</h3>
@@ -454,19 +394,19 @@
         </div>
       </button>
 
-      <div class="section-title">🔥 What's New</div>
-      <div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;">
-        <div style="font-weight:700;">SDXL Turbo · 1-step generation</div>
+      <div class="section-title">What's New</div>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;font-weight:700;">
+        SDXL Turbo · 1-step generation
       </div>
     </div>
 
     <!-- CREATE -->
-    <div class="view" id="view-create">
+    <div class="view" id="create">
       <div class="prompt-box">
-        <textarea id="prompt" maxlength="300" placeholder="Describe the image you want to create…"></textarea>
+        <textarea id="prompt" maxlength="300" placeholder="Describe the image you want…"></textarea>
         <div class="prompt-tools">
-          <button class="chip" id="enhance-btn" type="button">✨ Enhance</button>
-          <button class="chip" id="clear-btn" type="button">Clear</button>
+          <button class="chip" id="btn-enhance" type="button">✨ Enhance</button>
+          <button class="chip" id="btn-clear" type="button">Clear</button>
         </div>
       </div>
 
@@ -479,60 +419,56 @@
       <div class="section-title">Ratio</div>
       <div class="row-scroll" id="ratios"></div>
 
-      <button class="gen-btn" id="go" type="button">✦ Generate Image</button>
-      <button class="ad-btn" id="ad-btn" type="button">▶ Watch Ad (+3 credits)</button>
-      <p id="status" role="status"></p>
+      <button class="gen-btn" id="btn-generate" type="button">✦ Generate Image</button>
+      <button class="ad-btn" id="btn-ad" type="button">▶ Watch Ad (+3 credits)</button>
+      <p id="status"></p>
 
       <div class="stage" id="stage">
-        <p class="placeholder" id="placeholder">Your creation will appear here</p>
-        <img id="result" alt="" hidden>
+        <p class="placeholder" id="ph">Your creation will appear here</p>
+        <img id="result" hidden alt="">
       </div>
     </div>
 
     <!-- GALLERY -->
-    <div class="view" id="view-gallery">
+    <div class="view" id="gallery">
       <div class="section-title" style="margin-top:0;">My Creations</div>
-      <div class="gallery-grid" id="gallery"></div>
-      <div class="empty-state" id="empty">
-        <div class="big">🖼️</div>
-        <div>No images yet</div>
-        <div style="font-size:13px;margin-top:6px;">Generate something beautiful</div>
+      <div class="gallery-grid" id="grid"></div>
+      <div class="empty" id="empty">
+        <div style="font-size:40px;margin-bottom:10px;">🖼️</div>
+        No images yet<br>
+        <span style="font-size:13px;">Generate something beautiful</span>
       </div>
     </div>
 
-    <!-- ACCOUNT / MORE -->
-    <div class="view" id="view-more">
+    <!-- ACCOUNT -->
+    <div class="view" id="account">
       <div class="section-title" style="margin-top:0;">Account</div>
-      <div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:16px;">
-        <div id="account-info" style="font-size:14px;color:var(--muted);">Sign in with Google to sync your creations across devices.</div>
-        <button class="google-btn" id="login-btn" type="button">
-          <svg viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
-          Continue with Google
-        </button>
-        <button id="logout-btn" type="button" style="display:none;margin-top:12px;width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);font-weight:600;">Sign out</button>
+      <div style="background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;">
+        <div id="acc-info" style="font-size:14px;color:var(--muted);">
+          Open this app from the Telegram bot to use credits and generate images.
+        </div>
       </div>
-
       <div class="section-title">About</div>
       <div style="font-size:13px;color:var(--muted);line-height:1.5;">
         Stillframe uses SDXL Turbo for ultra-fast image generation.<br>
-        Powered by Modal + Vercel. Ad-supported free tier.
+        Powered by Modal + Vercel.
       </div>
     </div>
 
     <!-- BOTTOM NAV -->
     <nav class="bottom-nav">
-      <button class="nav-item active" type="button" data-view="home">
-        <span class="ni">🏠</span>Home
+      <button class="nav-btn on" type="button" data-page="home">
+        <span class="ico">🏠</span>Home
       </button>
-      <button class="nav-item" type="button" data-view="gallery">
-        <span class="ni">🖼️</span>Gallery
+      <button class="nav-btn" type="button" data-page="gallery">
+        <span class="ico">🖼️</span>Gallery
       </button>
-      <button class="nav-create" type="button" data-view="create" aria-label="Create">✦</button>
-      <button class="nav-item" type="button" data-view="more">
-        <span class="ni">💎</span>Account
+      <button class="nav-create" type="button" data-page="create" aria-label="Create">✦</button>
+      <button class="nav-btn" type="button" data-page="account">
+        <span class="ico">💎</span>Account
       </button>
-      <button class="nav-item" type="button" data-view="more">
-        <span class="ni">⋯</span>More
+      <button class="nav-btn" type="button" data-page="account">
+        <span class="ico">⋯</span>More
       </button>
     </nav>
   </div>
@@ -540,11 +476,8 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const ADSGRAM_BLOCK_ID = "54560";
-    const SUPABASE_URL = "";
-    const SUPABASE_ANON_KEY = "";
-
-    const IDEAS = [
+  (function () {
+    var IDEAS = [
       "Cyberpunk samurai in neon rain",
       "Cute 3D panda chef in a kitchen",
       "Brass diving helmet on sunlit table",
@@ -552,7 +485,7 @@
       "Astronaut portrait in a wheat field",
       "Surreal floating islands at sunset"
     ];
-    const STYLES = [
+    var STYLES = [
       ["none", "None"],
       ["photo", "Photo"],
       ["anime", "Anime"],
@@ -561,214 +494,181 @@
       ["fantasy", "Fantasy"],
       ["cinematic", "Cinematic"]
     ];
-    const RATIOS = [["1:1", "1:1"], ["9:16", "9:16"], ["16:9", "16:9"]];
+    var RATIOS = [["1:1", "1:1"], ["9:16", "9:16"], ["16:9", "16:9"]];
 
-    let style = "none";
-    let ratio = "1:1";
-    let objectUrl = "";
-    let currentUser = null;
+    var style = "none";
+    var ratio = "1:1";
+    var objectUrl = "";
+    var ADSGRAM_BLOCK_ID = "54560";
 
-    const tg = window.Telegram && window.Telegram.WebApp;
+    var tg = window.Telegram && window.Telegram.WebApp;
     if (tg) {
       try { tg.ready(); tg.expand(); } catch (e) {}
     }
-    const initData = (tg && tg.initData) ? tg.initData : "";
-
-    let supabase = null;
-    if (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase) {
-      supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-    }
-
-    function tap() {
-      try {
-        if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred("light");
-      } catch (e) {}
-    }
+    var initData = (tg && tg.initData) ? tg.initData : "";
 
     function toast(msg) {
-      const el = document.getElementById("toast");
+      var el = document.getElementById("toast");
       el.textContent = msg;
       el.classList.add("show");
-      setTimeout(function () { el.classList.remove("show"); }, 2200);
+      setTimeout(function () { el.classList.remove("show"); }, 2500);
     }
 
     function setStatus(msg, kind) {
-      const el = document.getElementById("status");
+      var el = document.getElementById("status");
       el.textContent = msg || "";
       el.className = kind || "";
     }
 
-    function showWallet(w) {
-      document.getElementById("credit-count").textContent =
-        (w && w.balance !== undefined) ? w.balance : "—";
+    function showCredits(n) {
+      document.getElementById("credits").textContent = (n !== undefined && n !== null) ? n : "—";
     }
 
-    function authHeaders() {
-      const h = {};
+    function headers() {
+      var h = {};
       if (initData) h["X-Telegram-Init-Data"] = initData;
       return h;
     }
 
-    // ========== NAVIGATION (fixed for reliable taps) ==========
-    function go(viewName) {
-      document.querySelectorAll(".view").forEach(function (v) {
-        v.classList.remove("active");
-      });
-      var target = document.getElementById("view-" + viewName);
-      if (target) target.classList.add("active");
-
-      document.querySelectorAll(".nav-item").forEach(function (n) {
-        n.classList.toggle("active", n.getAttribute("data-view") === viewName);
-      });
-
-      if (viewName === "gallery") drawGallery();
-      window.scrollTo(0, 0);
+    // ========== NAV (bulletproof) ==========
+    function showPage(name) {
+      var pages = ["home", "create", "gallery", "account"];
+      for (var i = 0; i < pages.length; i++) {
+        var el = document.getElementById(pages[i]);
+        if (el) el.classList.toggle("on", pages[i] === name);
+      }
+      var navs = document.querySelectorAll(".nav-btn");
+      for (var j = 0; j < navs.length; j++) {
+        navs[j].classList.toggle("on", navs[j].getAttribute("data-page") === name);
+      }
+      if (name === "gallery") renderGallery();
+      try { window.scrollTo(0, 0); } catch (e) {}
     }
 
-    // Bottom nav + center create button
-    document.querySelectorAll("[data-view]").forEach(function (btn) {
-      btn.addEventListener("click", function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        tap();
-        go(btn.getAttribute("data-view"));
-      });
-    });
+    // Bind all navigation buttons
+    function bindNav() {
+      var buttons = document.querySelectorAll("[data-page]");
+      for (var i = 0; i < buttons.length; i++) {
+        (function (btn) {
+          btn.onclick = function (e) {
+            if (e) { e.preventDefault(); e.stopPropagation(); }
+            showPage(btn.getAttribute("data-page"));
+          };
+        })(buttons[i]);
+      }
 
-    // Image tool card on home
-    document.getElementById("go-create").addEventListener("click", function (e) {
-      e.preventDefault();
-      tap();
-      go("create");
-    });
-
-    // Avatar → Account
-    document.getElementById("avatar-btn").addEventListener("click", function (e) {
-      e.preventDefault();
-      tap();
-      go("more");
-    });
+      document.getElementById("btn-image").onclick = function (e) {
+        if (e) e.preventDefault();
+        showPage("create");
+      };
+    }
+    bindNav();
 
     // ========== CHIPS ==========
-    function makeChips(parent, items, current, onSelect) {
-      items.forEach(function (item) {
-        var val = item[0];
-        var label = item[1];
-        var b = document.createElement("button");
-        b.type = "button";
-        b.className = "chip" + (val === current ? " active" : "");
-        b.textContent = label;
-        b.addEventListener("click", function () {
-          tap();
-          onSelect(val);
-          parent.querySelectorAll(".chip").forEach(function (c) {
-            c.classList.remove("active");
-          });
-          b.classList.add("active");
-        });
-        parent.appendChild(b);
-      });
+    function addChips(parentId, items, current, setter) {
+      var parent = document.getElementById(parentId);
+      parent.innerHTML = "";
+      for (var i = 0; i < items.length; i++) {
+        (function (val, label) {
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip" + (val === current ? " on" : "");
+          b.textContent = label;
+          b.onclick = function () {
+            setter(val);
+            var chips = parent.querySelectorAll(".chip");
+            for (var c = 0; c < chips.length; c++) chips[c].classList.remove("on");
+            b.classList.add("on");
+          };
+          parent.appendChild(b);
+        })(items[i][0], items[i][1]);
+      }
     }
 
-    IDEAS.forEach(function (idea) {
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "chip";
-      b.textContent = idea;
-      b.addEventListener("click", function () {
-        tap();
-        document.getElementById("prompt").value = idea;
-      });
-      document.getElementById("ideas").appendChild(b);
-    });
+    // Ideas
+    var ideasEl = document.getElementById("ideas");
+    for (var i = 0; i < IDEAS.length; i++) {
+      (function (text) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = text;
+        b.onclick = function () {
+          document.getElementById("prompt").value = text;
+        };
+        ideasEl.appendChild(b);
+      })(IDEAS[i]);
+    }
 
-    makeChips(document.getElementById("styles"), STYLES, style, function (v) { style = v; });
-    makeChips(document.getElementById("ratios"), RATIOS, ratio, function (v) { ratio = v; });
+    addChips("styles", STYLES, style, function (v) { style = v; });
+    addChips("ratios", RATIOS, ratio, function (v) { ratio = v; });
 
-    document.getElementById("clear-btn").addEventListener("click", function () {
-      tap();
+    document.getElementById("btn-clear").onclick = function () {
       document.getElementById("prompt").value = "";
-    });
+    };
 
-    document.getElementById("enhance-btn").addEventListener("click", function () {
-      tap();
+    document.getElementById("btn-enhance").onclick = function () {
       var extra = "highly detailed, coherent lighting, masterpiece";
       var cur = document.getElementById("prompt").value.trim();
       if (!cur) document.getElementById("prompt").value = extra;
       else if (cur.toLowerCase().indexOf("highly detailed") === -1) {
         document.getElementById("prompt").value = cur + ", " + extra;
       }
-    });
+    };
 
-    // ========== LOCAL GALLERY ==========
-    function db() {
+    // ========== INDEXEDDB GALLERY ==========
+    function openDB() {
       return new Promise(function (resolve, reject) {
-        var open = indexedDB.open("stillframe", 2);
-        open.onupgradeneeded = function () {
-          open.result.createObjectStore("images", { keyPath: "id" });
+        var req = indexedDB.open("stillframe", 2);
+        req.onupgradeneeded = function () {
+          req.result.createObjectStore("images", { keyPath: "id" });
         };
-        open.onsuccess = function () { resolve(open.result); };
-        open.onerror = function () { reject(open.error); };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error); };
       });
     }
 
-    function savedImages() {
-      return db().then(function (base) {
+    function getAllImages() {
+      return openDB().then(function (db) {
         return new Promise(function (resolve, reject) {
-          var req = base.transaction("images").objectStore("images").getAll();
-          req.onsuccess = function () {
-            resolve(req.result.sort(function (a, b) { return b.created - a.created; }));
+          var r = db.transaction("images").objectStore("images").getAll();
+          r.onsuccess = function () {
+            resolve(r.result.sort(function (a, b) { return b.created - a.created; }));
           };
-          req.onerror = function () { reject(req.error); };
-        });
-      });
-    }
-
-    function saveImage(record) {
-      return db().then(function (base) {
-        return new Promise(function (resolve, reject) {
-          var r = base.transaction("images", "readwrite").objectStore("images").put(record);
-          r.onsuccess = function () { resolve(); };
           r.onerror = function () { reject(r.error); };
         });
-      }).then(function () {
-        return savedImages().then(function (all) {
-          if (all.length > 40) {
-            return db().then(function (base) {
-              var writer = base.transaction("images", "readwrite").objectStore("images");
-              all.slice(40).forEach(function (item) { writer.delete(item.id); });
-            });
-          }
-        });
       });
     }
 
-    function deleteImage(id) {
-      return db().then(function (base) {
+    function saveImg(rec) {
+      return openDB().then(function (db) {
         return new Promise(function (resolve, reject) {
-          var r = base.transaction("images", "readwrite").objectStore("images").delete(id);
+          var r = db.transaction("images", "readwrite").objectStore("images").put(rec);
           r.onsuccess = function () { resolve(); };
           r.onerror = function () { reject(r.error); };
         });
       });
     }
 
-    function downloadBlob(blob, name) {
-      var a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = name || "stillframe.png";
-      a.click();
+    function delImg(id) {
+      return openDB().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var r = db.transaction("images", "readwrite").objectStore("images").delete(id);
+          r.onsuccess = function () { resolve(); };
+          r.onerror = function () { reject(r.error); };
+        });
+      });
     }
 
-    function drawGallery() {
-      savedImages().then(function (items) {
-        var grid = document.getElementById("gallery");
+    function renderGallery() {
+      getAllImages().then(function (items) {
+        var grid = document.getElementById("grid");
         var empty = document.getElementById("empty");
         grid.innerHTML = "";
         empty.style.display = items.length ? "none" : "block";
 
         items.forEach(function (item) {
-          var card = document.createElement("article");
+          var card = document.createElement("div");
           card.className = "g-card";
 
           var img = document.createElement("img");
@@ -787,34 +687,34 @@
           var dl = document.createElement("button");
           dl.type = "button";
           dl.textContent = "Download";
-          dl.addEventListener("click", function () {
-            tap();
-            downloadBlob(item.blob);
-          });
+          dl.onclick = function () {
+            var a = document.createElement("a");
+            a.href = URL.createObjectURL(item.blob);
+            a.download = "stillframe.png";
+            a.click();
+          };
 
           var remix = document.createElement("button");
           remix.type = "button";
           remix.textContent = "Remix";
-          remix.addEventListener("click", function () {
-            tap();
+          remix.onclick = function () {
             document.getElementById("prompt").value = item.prompt;
             style = item.style || "none";
             ratio = item.ratio || "1:1";
-            go("create");
-          });
+            showPage("create");
+          };
 
           var del = document.createElement("button");
           del.type = "button";
           del.className = "del";
           del.textContent = "Delete";
-          del.addEventListener("click", function () {
-            tap();
+          del.onclick = function () {
             if (!confirm("Delete this image?")) return;
-            deleteImage(item.id).then(function () {
-              drawGallery();
+            delImg(item.id).then(function () {
+              renderGallery();
               toast("Deleted");
             });
-          });
+          };
 
           actions.appendChild(dl);
           actions.appendChild(remix);
@@ -828,99 +728,117 @@
       }).catch(function () {});
     }
 
-    // ========== CREDITS + GENERATE ==========
+    // ========== CREDITS ==========
     function loadCredits() {
       if (!initData) {
-        showWallet({ balance: 20 });
+        showCredits(20);
+        setStatus("Open from Telegram bot to generate real images", "err");
         return;
       }
-      fetch("/api/credits", { headers: authHeaders() })
-        .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
-        .then(function (r) {
-          if (r.ok) showWallet(r.data);
-          else setStatus(r.data.error || "Could not load credits", "error");
+      fetch("/api/credits", { headers: headers() })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            if (res.ok) {
+              showCredits(data.balance);
+            } else {
+              setStatus(data.error || "Credits error: " + res.status, "err");
+            }
+          });
         })
-        .catch(function () { setStatus("Network error", "error"); });
+        .catch(function (e) {
+          setStatus("Network error loading credits", "err");
+        });
     }
 
-    document.getElementById("ad-btn").addEventListener("click", function () {
-      tap();
+    // ========== AD ==========
+    document.getElementById("btn-ad").onclick = function () {
       if (!initData) {
-        toast("Ads work inside the Telegram mini-app");
+        toast("Open the app from Telegram to watch ads");
         return;
       }
       if (!window.Adsgram) {
-        toast("No ad available");
+        toast("Ads not available right now");
         return;
       }
-      var btn = document.getElementById("ad-btn");
+      var btn = document.getElementById("btn-ad");
       btn.disabled = true;
       setStatus("Loading ad…");
       window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show()
         .then(function () {
-          return fetch("/api/reward", { method: "POST", headers: authHeaders() });
+          return fetch("/api/reward", { method: "POST", headers: headers() });
         })
         .then(function (res) {
           return res.json().then(function (data) {
             if (!res.ok) throw new Error(data.error || "Reward failed");
-            showWallet(data);
-            setStatus("+3 credits added", "ok");
+            showCredits(data.balance);
+            setStatus("+3 credits", "ok");
             toast("+3 credits");
           });
         })
         .catch(function (e) {
-          setStatus(e.message || "Ad failed", "error");
+          setStatus(e.message || "Ad failed", "err");
         })
         .finally(function () {
           btn.disabled = false;
         });
-    });
+    };
 
-    document.getElementById("go").addEventListener("click", function () {
-      tap();
+    // ========== GENERATE ==========
+    document.getElementById("btn-generate").onclick = function () {
       var prompt = document.getElementById("prompt").value.replace(/\s+/g, " ").trim();
       if (!prompt) {
-        setStatus("Write a prompt first", "error");
+        setStatus("Write a prompt first", "err");
         return;
       }
 
-      var goBtn = document.getElementById("go");
+      if (!initData) {
+        setStatus("Open this app from the Telegram bot to generate", "err");
+        toast("Must open from Telegram bot");
+        return;
+      }
+
+      var btn = document.getElementById("btn-generate");
       var stage = document.getElementById("stage");
-      goBtn.disabled = true;
+      btn.disabled = true;
       stage.classList.add("busy");
-      setStatus("Joining the queue…");
+      setStatus("Starting generation…");
 
       var jobId = "";
 
       fetch("/api/generate", {
         method: "POST",
-        headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+        headers: Object.assign({ "Content-Type": "application/json" }, headers()),
         body: JSON.stringify({ prompt: prompt, style: style, ratio: ratio })
       })
         .then(function (res) {
-          return res.json().then(function (payload) {
-            if (payload.balance !== undefined) showWallet(payload);
-            if (!res.ok) throw new Error(payload.error || "Could not start generation");
-            jobId = payload.job_id;
+          return res.json().then(function (data) {
+            if (data.balance !== undefined) showCredits(data.balance);
+            if (!res.ok) {
+              throw new Error(data.error || ("Error " + res.status));
+            }
+            jobId = data.job_id;
+            if (!jobId) throw new Error("No job_id returned");
           });
         })
         .then(function () {
-          var attempts = 0;
+          var tries = 0;
           function poll() {
+            tries++;
             return fetch("/api/result?job_id=" + encodeURIComponent(jobId))
-              .then(function (ready) {
-                if (ready.status === 200) return ready.blob();
-                if (ready.status !== 204) throw new Error("Generation failed");
-                attempts++;
-                setStatus(attempts < 6 ? "Waking the GPU…" : "Still generating…");
-                if (attempts > 50) throw new Error("Timed out. Try again.");
-                return new Promise(function (r) { setTimeout(r, 900); }).then(poll);
+              .then(function (res) {
+                if (res.status === 200) return res.blob();
+                if (res.status === 204) {
+                  setStatus(tries < 8 ? "Waking GPU…" : "Generating… (" + tries + ")");
+                  if (tries > 55) throw new Error("Timed out");
+                  return new Promise(function (r) { setTimeout(r, 900); }).then(poll);
+                }
+                throw new Error("Generation failed (" + res.status + ")");
               });
           }
           return poll();
         })
         .then(function (blob) {
-          return saveImage({
+          return saveImg({
             id: jobId,
             prompt: prompt,
             style: style,
@@ -930,70 +848,38 @@
           }).then(function () { return blob; });
         })
         .then(function (blob) {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          if (objectUrl) try { URL.revokeObjectURL(objectUrl); } catch (e) {}
           objectUrl = URL.createObjectURL(blob);
-          var result = document.getElementById("result");
-          result.src = objectUrl;
-          result.alt = prompt;
-          result.hidden = false;
-          document.getElementById("placeholder").hidden = true;
+          var img = document.getElementById("result");
+          img.src = objectUrl;
+          img.hidden = false;
+          document.getElementById("ph").hidden = true;
           setStatus("Done! Saved to Gallery", "ok");
-          try {
-            if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
-          } catch (e) {}
           toast("Saved to Gallery");
         })
         .catch(function (e) {
-          setStatus(e.message || "Error", "error");
+          setStatus(e.message || "Error", "err");
+          toast(e.message || "Failed");
         })
         .finally(function () {
-          goBtn.disabled = false;
+          btn.disabled = false;
           stage.classList.remove("busy");
         });
-    });
-
-    // Google login placeholder
-    document.getElementById("login-btn").addEventListener("click", function () {
-      tap();
-      if (!supabase) {
-        toast("Add Supabase keys to enable Google login");
-        return;
-      }
-      supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo: window.location.origin }
-      }).then(function (r) {
-        if (r.error) toast(r.error.message);
-      });
-    });
-
-    document.getElementById("logout-btn").addEventListener("click", function () {
-      if (supabase) supabase.auth.signOut();
-      currentUser = null;
-      document.getElementById("avatar-letter").textContent = "?";
-      document.getElementById("login-btn").style.display = "flex";
-      document.getElementById("logout-btn").style.display = "none";
-      document.getElementById("account-info").textContent =
-        "Sign in with Google to sync your creations across devices.";
-      toast("Signed out");
-    });
+    };
 
     // Init
-    drawGallery();
     loadCredits();
+    renderGallery();
 
-    if (supabase) {
-      supabase.auth.getSession().then(function (r) {
-        if (r.data && r.data.session) {
-          currentUser = r.data.session.user;
-          document.getElementById("avatar-letter").textContent =
-            (currentUser.email || "U")[0].toUpperCase();
-          document.getElementById("login-btn").style.display = "none";
-          document.getElementById("logout-btn").style.display = "block";
-          document.getElementById("account-info").textContent = currentUser.email;
-        }
-      });
+    // Help message if not in Telegram
+    if (!initData) {
+      document.getElementById("acc-info").textContent =
+        "You are not inside Telegram. Open the mini-app from your Telegram bot to generate images and use credits.";
+    } else {
+      document.getElementById("acc-info").textContent =
+        "Connected via Telegram. Credits and generation are active.";
     }
+  })();
   </script>
 </body>
 </html>

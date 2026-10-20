@@ -102,7 +102,9 @@ def cache_weights() -> str:
     memory=16384,
     volumes={"/cache": weights},
     timeout=180,
-    scaledown_window=2,
+    # Stay warm ~45s so multi-image sessions share one cold start (cost win).
+    # Still scales to zero after idle — no always-on GPU bill.
+    scaledown_window=45,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,
@@ -117,8 +119,12 @@ class SDXLTurbo:
         import torch
         from diffusers import AutoPipelineForText2Image
 
+        # Faster matmul / convolution on T4
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
+
+        # Load only from volume (no Hub download on cold start)
         pipe = AutoPipelineForText2Image.from_pretrained(
             WEIGHTS_DIR,
             torch_dtype=torch.float16,
@@ -127,7 +133,15 @@ class SDXLTurbo:
             use_safetensors=True,
         )
         pipe.set_progress_bar_config(disable=True)
-        self.pipe = pipe.to("cuda")
+
+        # Move to GPU once; channels_last can speed conv layers on T4
+        pipe = pipe.to("cuda")
+        try:
+            pipe.unet.to(memory_format=torch.channels_last)
+        except Exception:
+            pass
+
+        self.pipe = pipe
 
     def _png(self, prompt: str, width: int, height: int) -> bytes:
         import torch

@@ -2,9 +2,12 @@
   "framework": null,
   "outputDirectory": ".",
   "functions": {
-    "api/generate.js": { "maxDuration": 10 },
-    "api/result.js": { "maxDuration": 10 },
-    "api/credits.js": { "maxDuration": 10 },
-    "api/reward.js": { "maxDuration": 10 }
+    "api/generate.js": { "maxDuration": 60 },
+    "api/result.js": { "maxDuration": 60 },
+    "api/credits.js": { "maxDuration": 15 },
+    "api/reward.js": { "maxDuration": 15 },
+    "api/gallery.js": { "maxDuration": 15 },
+    "api/create-invoice.js": { "maxDuration": 20 },
+    "api/confirm-payment.js": { "maxDuration": 20 }
   }
 }

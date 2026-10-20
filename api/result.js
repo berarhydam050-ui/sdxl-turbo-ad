@@ -58,7 +58,7 @@ module.exports = async function handler(req, res) {
         "Modal-Key": proxyKey,
         "Modal-Secret": proxySecret
       },
-      signal: AbortSignal.timeout(10000)
+      signal: AbortSignal.timeout(45000)
     });
   } catch (error) {
     sendJson(res, 502, { error: "Still working. Try again." });
@@ -94,7 +94,7 @@ module.exports = async function handler(req, res) {
         "cache-control": "public, max-age=31536000"
       },
       body: bytes,
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(30000)
     });
   } catch (error) {
     sendJson(res, 502, { error: "Could not store the image" });
@@ -102,7 +102,8 @@ module.exports = async function handler(req, res) {
   }
 
   if (!upload.ok) {
-    sendJson(res, 502, { error: "Could not store the image" });
+    const detail = await upload.text().catch(() => "");
+    sendJson(res, 502, { error: "Could not store the image", detail: detail.slice(0, 200) });
     return;
   }
 

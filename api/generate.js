@@ -35,14 +35,11 @@ module.exports = async function handler(req, res) {
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  const style = STYLES.has(body.style) ? body.style : "";
-  const ratio = RATIOS.has(body.ratio) ? body.ratio : "";
+  const style = STYLES.has(body.style) ? body.style : "none";
+  const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
+
   if (!prompt || prompt.length > 300) {
     sendJson(res, 400, { error: "Prompt must be 1 to 300 characters" });
-    return;
-  }
-  if (!style || !ratio) {
-    sendJson(res, 400, { error: "Choose a style and a size" });
     return;
   }
 
@@ -82,5 +79,6 @@ module.exports = async function handler(req, res) {
     sendJson(res, upstream.status, { error: payload.error || payload.detail || "Generation failed", ...restored });
     return;
   }
+
   sendJson(res, 200, { ...payload, ...wallet });
 };

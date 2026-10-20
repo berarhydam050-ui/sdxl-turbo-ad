@@ -23,16 +23,16 @@ module.exports = async function handler(req, res) {
   const proxyKey = process.env.MODAL_TOKEN_ID;
   const proxySecret = process.env.MODAL_TOKEN_SECRET;
 
-  if (!endpoint || !proxyKey || !proxySecret) {
+  if (!endpoint || !proxyKey || !proxySecret || !credits.configured()) {
     sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
 
-  // Try to get Telegram user, but do NOT block if missing (for old UI compatibility)
-  let user = null;
-  try {
-    user = verifyInitData(req.headers["x-telegram-init-data"], process.env.TELEGRAM_BOT_TOKEN);
-  } catch (e) {}
+  const user = verifyInitData(req.headers["x-telegram-init-data"], process.env.TELEGRAM_BOT_TOKEN);
+  if (!user) {
+    sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
+    return;
+  }
 
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
@@ -44,18 +44,16 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // Only spend credits if we have a verified Telegram user
-  let wallet = null;
-  if (user && credits.configured()) {
-    try {
-      wallet = await credits.spend(user.id);
-    } catch (error) {
-      if (error.code === "insufficient") {
-        sendJson(res, 402, { error: "Not enough credits. Watch an ad to earn more." });
-        return;
-      }
-      // If credit system fails, continue without charging (for testing)
+  let wallet;
+  try {
+    wallet = await credits.spend(user.id);
+  } catch (error) {
+    if (error.code === "insufficient") {
+      sendJson(res, 402, { error: "Not enough credits." });
+      return;
     }
+    sendJson(res, 502, { error: "Could not check credits" });
+    return;
   }
 
   let upstream;
@@ -71,9 +69,7 @@ module.exports = async function handler(req, res) {
       signal: AbortSignal.timeout(15000)
     });
   } catch (error) {
-    if (user && wallet) {
-      await credits.refund(user.id).catch(() => {});
-    }
+    await credits.refund(user.id).catch(() => {});
     sendJson(res, 502, { error: "Could not join the line" });
     return;
   }
@@ -81,23 +77,10 @@ module.exports = async function handler(req, res) {
   const payload = await upstream.json().catch(() => ({ error: "Generation failed" }));
 
   if (!upstream.ok) {
-    if (user && wallet) {
-      await credits.refund(user.id).catch(() => {});
-    }
+    await credits.refund(user.id).catch(() => {});
     sendJson(res, upstream.status || 502, { error: payload.error || payload.detail || "Generation failed" });
     return;
   }
 
-  // Return in a format that works for both old and new frontends
-  const response = {
-    ...payload,
-    ...(wallet || {})
-  };
-
-  // If the backend returns an image URL, also provide it as job-style for old UI compatibility
-  if (payload.url || payload.image) {
-    response.job_id = payload.job_id || "direct";
-  }
-
-  sendJson(res, 200, response);
+  sendJson(res, 200, { ...payload, ...wallet });
 };

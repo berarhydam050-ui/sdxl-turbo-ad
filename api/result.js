@@ -28,6 +28,12 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const user = userFromRequest(req, process.env.TELEGRAM_BOT_TOKEN);
+  if (!user) {
+    sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
+    return;
+  }
+
   const endpoint = process.env.MODAL_RESULT_URL;
   const proxyKey = process.env.MODAL_TOKEN_ID;
   const proxySecret = process.env.MODAL_TOKEN_SECRET;
@@ -65,14 +71,11 @@ module.exports = async function handler(req, res) {
   }
 
   if (!upstream.ok) {
-    const user = userFromRequest(req, process.env.TELEGRAM_BOT_TOKEN);
     let balance;
-    if (user) {
-      try {
-        const wallet = await credits.refund(user.id);
-        balance = wallet.balance;
-      } catch (error) {}
-    }
+    try {
+      const wallet = await credits.refund(user.id);
+      balance = wallet.balance;
+    } catch (error) {}
     sendJson(res, 502, { error: "Generation failed", balance });
     return;
   }

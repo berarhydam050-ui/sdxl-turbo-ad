@@ -271,22 +271,59 @@
 
         if (!res.ok) {
           setStatus(data.error || "Generation failed", "err");
+          if (data.balance !== undefined) showCredits(data.balance);
           btn.disabled = false;
           return;
         }
 
-        var url = data.url || data.image || data.image_url;
-        if (!url) {
-          setStatus("No image returned", "err");
+        if (data.balance !== undefined) showCredits(data.balance);
+
+        var jobId = data.job_id;
+        if (!jobId) {
+          setStatus("Could not start the drawing", "err");
           btn.disabled = false;
           return;
         }
 
-        currentImageUrl = url;
+        var imageUrl = "";
+        var started = Date.now();
+        while (Date.now() - started < 150000) {
+          setStatus("Drawing… " + Math.max(1, Math.round((Date.now() - started) / 1000)) + "s");
+          var poll = await fetch(
+            "/api/result?job_id=" + encodeURIComponent(jobId) + "&init_data=" + encodeURIComponent(initData),
+            { headers: authHeaders(initData) }
+          );
+          if (poll.status === 204) {
+            await new Promise(function (resolve) { setTimeout(resolve, 2000); });
+            continue;
+          }
+          var polled = await poll.json().catch(function () { return {}; });
+          if (polled.balance !== undefined) showCredits(polled.balance);
+          if (!poll.ok) {
+            setStatus(polled.error || "Generation failed", "err");
+            btn.disabled = false;
+            return;
+          }
+          imageUrl = polled.url || "";
+          if (!imageUrl) {
+            setStatus("The picture was made but could not be saved", "err");
+            btn.disabled = false;
+            return;
+          }
+          break;
+        }
+
+        if (!imageUrl) {
+          setStatus("Still drawing. Wait a moment and try Generate again.", "err");
+          btn.disabled = false;
+          return;
+        }
+
+        currentImageUrl = imageUrl;
         currentPrompt = prompt;
 
         var img = document.getElementById("result");
-        img.src = url;
+        img.src = imageUrl;
         img.hidden = false;
         document.getElementById("ph").hidden = true;
         document.getElementById("after-actions").hidden = false;

@@ -1,1 +1,164 @@
-FULL_CONTENT_PLACEHOLDER
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Stillframe</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{color-scheme:dark;--bg:#0a0a0f;--surface:#12121a;--raise:#1a1a24;--line:#2a2a3a;--text:#f4f4f8;--muted:#8b8b9e;--accent:#7c5cfc;--accent2:#a78bfa;--success:#34d399;--danger:#f87171;--pink:#ec4899}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;min-height:100%;height:100%;overflow-x:hidden;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
+.app{max-width:480px;margin:0 auto;min-height:100%;padding-bottom:92px;position:relative}
+.topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:rgba(10,10,15,0.92);backdrop-filter:blur(16px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:18px}
+.brand-icon{width:32px;height:32px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--pink));display:grid;place-items:center;font-size:16px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--raise);border:1px solid var(--line);font-size:13px;font-weight:600}
+.pill strong{color:var(--accent2)}
+.view{display:none;padding:16px}.view.on{display:block}
+.hero{text-align:center;padding:24px 8px 18px}
+.hero h1{font-size:26px;font-weight:750;letter-spacing:-0.03em;background:linear-gradient(135deg,#fff 30%,var(--accent2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.hero p{color:var(--muted);margin-top:8px;font-size:14px}
+.section-title{font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted);margin:22px 0 12px}
+.tool-card{width:100%;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 16px;display:flex;align-items:center;gap:16px;text-align:left}
+.tool-card .icon{width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#ec4899,#f43f5e);display:grid;place-items:center;font-size:24px;flex-shrink:0}
+.tool-card h3{font-size:17px;font-weight:700;margin-bottom:2px}
+.tool-card p{font-size:13px;color:var(--muted)}
+.prompt-box{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:14px;margin-bottom:14px}
+.prompt-box textarea{width:100%;min-height:90px;resize:none;background:transparent;border:none;color:var(--text);font:inherit;outline:none}
+.gen-btn{width:100%;padding:16px;border-radius:16px;background:linear-gradient(135deg,var(--accent),#a855f7);color:#fff;font-weight:700}
+.gen-btn:disabled{opacity:0.5}
+.stage{margin-top:16px;min-height:260px;border-radius:20px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;overflow:hidden;position:relative}
+.stage img{width:100%}
+.placeholder{color:var(--muted);text-align:center;padding:24px;font-size:14px}
+#status{min-height:1.4em;font-size:13px;color:var(--muted);margin-top:10px;text-align:center}
+#status.err{color:var(--danger)}#status.ok{color:var(--success)}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:60;max-width:480px;margin:0 auto;display:flex;align-items:center;justify-content:space-around;padding:8px 2px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(10,10,15,0.96);border-top:1px solid var(--line)}
+.nav-btn{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:600;color:var(--muted);min-width:48px;padding:6px 2px}
+.nav-btn.on{color:var(--accent2)}
+.nav-create{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#a855f7);display:grid;place-items:center;font-size:24px;color:#fff;margin-top:-18px;border:4px solid var(--bg);box-shadow:0 6px 20px rgba(124,92,252,0.4)}
+.toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:var(--raise);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:13px;z-index:90;opacity:0;transition:opacity 0.2s;pointer-events:none;max-width:90%;text-align:center}
+.toast.show{opacity:1}
+.google-btn{width:100%;padding:14px;border-radius:14px;background:#fff;color:#111;font-weight:700;font-size:15px;margin-top:14px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="topbar"><div class="brand"><div class="brand-icon">✦</div>Stillframe</div><div class="pill">⚡ <strong id="credits">—</strong></div></header>
+
+<div class="view on" id="home">
+<div class="hero"><h1>Create anything with AI</h1><p>Images in under a second. Free daily credits.</p></div>
+<div class="section-title">AI Tools</div>
+<button class="tool-card" id="btn-image" type="button"><div class="icon">🖼️</div><div><h3>Image</h3><p>Turn ideas into images</p></div></button>
+</div>
+
+<div class="view" id="create">
+<div class="prompt-box"><textarea id="prompt" maxlength="300" placeholder="Describe the image you want…"></textarea></div>
+<button class="gen-btn" id="btn-generate" type="button">✦ Generate Image</button>
+<p id="status"></p>
+<div class="stage" id="stage"><p class="placeholder" id="ph">Your creation will appear here</p><img id="result" hidden alt=""></div>
+</div>
+
+<div class="view" id="gallery">
+<div class="section-title" style="margin-top:0">My Creations</div>
+<div id="grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>
+<div class="empty" id="empty" style="text-align:center;padding:48px 16px;color:var(--muted)">No images yet</div>
+</div>
+
+<div class="view" id="account">
+<div class="section-title" style="margin-top:0">Account</div>
+<div class="card">
+<div id="acc-info" style="font-size:14px;color:var(--muted);margin-bottom:12px">Optional: Sign in with Google to save images.</div>
+<button class="google-btn" id="btn-google" type="button">Continue with Google (optional)</button>
+<button class="ad-btn" id="btn-logout" type="button" style="display:none;margin-top:10px;width:100%;padding:13px;border-radius:14px;border:1px solid var(--line);background:var(--raise)">Sign out</button>
+</div>
+</div>
+
+<nav class="bottom-nav">
+<button class="nav-btn on" type="button" data-page="home"><span style="font-size:20px">🏠</span>Home</button>
+<button class="nav-btn" type="button" data-page="gallery"><span style="font-size:20px">🖼️</span>Gallery</button>
+<button class="nav-create" type="button" data-page="create">✦</button>
+<button class="nav-btn" type="button" data-page="account"><span style="font-size:20px">💎</span>Account</button>
+</nav>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function(){
+var tg = window.Telegram && window.Telegram.WebApp;
+if(tg){try{tg.ready();tg.expand()}catch(e){}}
+var initData = (tg && tg.initData) ? tg.initData : "";
+var SUPABASE_URL = "https://qpdhqftlkjgbfbneghdy.supabase.co";
+var SUPABASE_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFwZGhxZnRsa2pnYmZibmVnaGR5Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTIzNDk5ODIsImV4cCI6MjEwNzkyNTk4Mn0.MP5GZ4XLzNY_ej4rELA5MNhAK-38EcCmm185vn0m_8c";
+var supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+var currentUser = null;
+
+function toast(msg){var el=document.getElementById("toast");el.textContent=msg;el.classList.add("show");setTimeout(function(){el.classList.remove("show")},2500)}
+function setStatus(msg,kind){var el=document.getElementById("status");el.textContent=msg||"";el.className=kind||""}
+function showCredits(n){document.getElementById("credits").textContent=(n!==undefined&&n!==null)?n:"—"}
+
+function showPage(name){
+["home","create","gallery","account"].forEach(function(id){var el=document.getElementById(id);if(el)el.classList.toggle("on",id===name)});
+document.querySelectorAll(".nav-btn").forEach(function(b){b.classList.toggle("on",b.dataset.page===name)});
+}
+document.querySelectorAll("[data-page]").forEach(function(b){b.onclick=function(){showPage(b.dataset.page)}});
+
+document.getElementById("btn-image").onclick=function(){showPage("create")};
+
+// Simple image generation (calls your API)
+document.getElementById("btn-generate").onclick=async function(){
+var prompt=document.getElementById("prompt").value.trim();
+if(!prompt){setStatus("Please enter a prompt","err");return}
+var btn=document.getElementById("btn-generate");
+btn.disabled=true;setStatus("Generating…");
+var stage=document.getElementById("stage");
+var ph=document.getElementById("ph");
+var img=document.getElementById("result");
+ph.hidden=false;img.hidden=true;
+try{
+var res=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json","X-Telegram-Init-Data":initData},body:JSON.stringify({prompt:prompt})});
+var data=await res.json();
+if(data.url||data.image){
+var url=data.url||data.image;
+img.src=url;img.hidden=false;ph.hidden=true;setStatus("Done!","ok");
+if(data.credits!==undefined)showCredits(data.credits);
+}else{setStatus(data.error||"Generation failed","err")}
+}catch(e){setStatus("Network error. Try again.","err")}
+btn.disabled=false;
+};
+
+// Google login
+async function refreshAuthUI(){
+var res=await supabaseClient.auth.getSession();
+currentUser=res.data.session?res.data.session.user:null;
+var btnG=document.getElementById("btn-google");
+var btnL=document.getElementById("btn-logout");
+var info=document.getElementById("acc-info");
+if(currentUser){
+btnG.style.display="none";btnL.style.display="block";
+info.textContent="Signed in as "+(currentUser.email||"User");
+}else{
+btnG.style.display="block";btnL.style.display="none";
+info.textContent="Optional: Sign in with Google to save images.";
+}
+}
+document.getElementById("btn-google").onclick=async function(){
+var btn=this;btn.disabled=true;btn.textContent="Opening Google…";
+try{
+var {error}=await supabaseClient.auth.signInWithOAuth({provider:"google",options:{redirectTo:window.location.origin+window.location.pathname,queryParams:{prompt:"select_account"}}});
+if(error){toast(error.message||"Google not ready");btn.disabled=false;btn.textContent="Continue with Google (optional)"}
+}catch(e){toast("Could not start login");btn.disabled=false;btn.textContent="Continue with Google (optional)"}
+};
+document.getElementById("btn-logout").onclick=async function(){await supabaseClient.auth.signOut();refreshAuthUI();toast("Signed out")};
+supabaseClient.auth.onAuthStateChange(function(){refreshAuthUI()});
+refreshAuthUI();
+
+// Load credits if possible
+fetch("/api/credits",{headers:{"X-Telegram-Init-Data":initData}}).then(r=>r.json()).then(d=>{if(d.balance!==undefined)showCredits(d.balance)}).catch(()=>{});
+})();
+</script>
+</body>
+</html>

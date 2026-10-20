@@ -123,7 +123,6 @@
     </div>
   </main>
   <script>
-    // Replace with your newly created Rewarded Block ID from Adsgram
     const ADSGRAM_BLOCK_ID = "YOUR_REWARDED_BLOCK_ID";
     const COST_PER_IMAGE = 5;
     const DAILY_FREE_CREDITS = 10;
@@ -139,12 +138,10 @@
     const imageCountEl = document.getElementById("image-count");
     let objectUrl = "";
 
-    // Daily Credit Management System
     const TODAY_KEY = new Date().toISOString().slice(0, 10);
     let lastDate = localStorage.getItem("ai_last_date");
     let credits = parseInt(localStorage.getItem("ai_credits") || String(DAILY_FREE_CREDITS));
 
-    // Reset daily allowance if it's a new day
     if (lastDate !== TODAY_KEY) {
       credits = DAILY_FREE_CREDITS;
       localStorage.setItem("ai_last_date", TODAY_KEY);
@@ -164,7 +161,6 @@
       else delete statusEl.dataset.kind;
     }
 
-    // Rewarded Ad Handler: Watch 1 ad = +1 Credit
     adBtn.addEventListener("click", async function () {
       if (!window.Adsgram) {
         setStatus("AdsGram did not load.", "error");
@@ -175,12 +171,7 @@
         await window.Adsgram.init({ blockId: ADSGRAM_BLOCK_ID }).show();
         credits += 1;
         updateCreditsUI();
-        const remainingForGen = COST_PER_IMAGE - (credits % COST_PER_IMAGE);
-        if (credits % COST_PER_IMAGE === 0) {
-          setStatus("Ad watched! You earned enough credits for 1 new image generation!", "");
-        } else {
-          setStatus(`Ad watched! Added +1 credit. Watch ${remainingForGen} more ad(s) for a full generation.`, "");
-        }
+        setStatus("Ad watched! +1 credit added.");
       } catch (error) {
         setStatus("Ad was closed or failed to load.", "error");
       }
@@ -190,61 +181,69 @@
       event.preventDefault();
       if (credits < COST_PER_IMAGE) {
         const needed = COST_PER_IMAGE - credits;
-        setStatus(`Insufficient credits! You need 5 credits per image. Watch ${needed} more ad(s) to generate.`, "error");
+        setStatus(`Insufficient credits! Watch ${needed} more ad(s) to generate.`, "error");
         return;
       }
 
       const prompt = promptEl.value.replace(/\s+/g, " ").trim();
       if (!prompt) return;
 
-      // Deduct 5 credits for the image generation
       credits -= COST_PER_IMAGE;
       updateCreditsUI();
 
       button.disabled = true;
-      setStatus("Joining the shared line.");
-      let jobId = "";
+      setStatus("Generating image...");
+
       try {
         const submitted = await fetch("/api/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ prompt }),
+          body: JSON.stringify({ prompt: prompt, style: "none", ratio: "1:1" }),
         });
         const payload = await submitted.json();
-        if (!submitted.ok) throw new Error(payload.error || "Could not join the line");
-        jobId = payload.job_id;
+
+        if (!submitted.ok) {
+          throw new Error(payload.error || "Could not generate image");
+        }
+
+        // Support both old (job_id) and new (direct url) responses
+        if (payload.url || payload.image) {
+          const url = payload.url || payload.image;
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          result.src = url;
+          result.alt = prompt;
+          result.hidden = false;
+          placeholder.hidden = true;
+          setStatus("Done.");
+        } else if (payload.job_id) {
+          // Old polling style
+          setStatus("GPU is processing...");
+          let blob = null;
+          for (let i = 0; i < 45; i++) {
+            const ready = await fetch("/api/result?job_id=" + encodeURIComponent(payload.job_id));
+            if (ready.status === 200) {
+              blob = await ready.blob();
+              break;
+            }
+            if (ready.status !== 204) throw new Error("Generation failed");
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+          if (!blob) throw new Error("Timed out. Try again.");
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          objectUrl = URL.createObjectURL(blob);
+          result.src = objectUrl;
+          result.alt = prompt;
+          result.hidden = false;
+          placeholder.hidden = true;
+          setStatus("Done.");
+        } else {
+          throw new Error("Unexpected response from server");
+        }
       } catch (error) {
         setStatus(error.message, "error");
-        button.disabled = false;
-        // Refund 5 credits on submission error
+        // Refund credits on failure
         credits += COST_PER_IMAGE;
         updateCreditsUI();
-        return;
-      }
-
-      setStatus("GPU is processing your image in the background.");
-      try {
-        let blob = null;
-        for (let i = 0; i < 45; i++) {
-          const ready = await fetch("/api/result?job_id=" + encodeURIComponent(jobId));
-          if (ready.status === 200) {
-            blob = await ready.blob();
-            break;
-          }
-          if (ready.status !== 204) throw new Error("Generation failed");
-          setStatus("Still in the shared line.");
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-        if (!blob) throw new Error("Timed out. Try again in a moment.");
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        objectUrl = URL.createObjectURL(blob);
-        result.src = objectUrl;
-        result.alt = prompt;
-        result.hidden = false;
-        placeholder.hidden = true;
-        setStatus("Done.");
-      } catch (error) {
-        setStatus(error.message, "error");
       } finally {
         button.disabled = false;
       }

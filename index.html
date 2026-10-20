@@ -401,7 +401,7 @@
               fetch("/api/confirm-payment", {
                 method: "POST",
                 headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
-                body: JSON.stringify({ pack_id: btn.dataset.pack, status: "paid", init_data: initData })
+                body: JSON.stringify({ pack_id: btn.dataset.pack, status: "paid", payload: data.payload || "", init_data: initData })
               }).then(function (r) { return r.json(); }).then(function (d) {
                 if (d.balance !== undefined) showCredits(d.balance);
                 toast(d.error || "Credits added");
@@ -467,44 +467,33 @@
           var dl = document.createElement("button");
           dl.type = "button";
           dl.textContent = "Download";
+          dl.onclick = function () {
+            var a = document.createElement("a");
+            a.href = item.url;
+            a.download = "stillframe.jpg";
+            a.target = "_blank";
+            a.click();
+          };
           var del = document.createElement("button");
           del.type = "button";
           del.className = "del";
           del.textContent = "Delete";
+          del.onclick = function () {
+            if (!confirm("Delete this image?")) return;
+            fetch("/api/gallery", {
+              method: "DELETE",
+              headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
+              body: JSON.stringify({ id: item.id, init_data: initData })
+            }).then(function (r) {
+              if (r.ok) loadGallery();
+              else toast("Could not delete");
+            }).catch(function () { toast("Could not delete"); });
+          };
           actions.appendChild(dl);
           actions.appendChild(del);
           card.appendChild(img);
           card.appendChild(meta);
           card.appendChild(actions);
-
-          dl.onclick = function () {
-            var fileName = "stillframe-" + item.id + ".jpg";
-            var tg = tgApp();
-            if (tg && typeof tg.downloadFile === "function") {
-              try { tg.downloadFile({ url: item.url, file_name: fileName }); return; }
-              catch (e) {}
-            }
-            saveLocal(item.url, fileName);
-          };
-
-          del.onclick = async function () {
-            if (!confirm("Delete this image from your gallery?")) return;
-            try {
-              var delRes = await fetch("/api/gallery", {
-                method: "DELETE",
-                headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
-                body: JSON.stringify({ id: item.id, init_data: initData })
-              });
-              if (delRes.ok) {
-                card.remove();
-                toast("Deleted");
-                if (!grid.children.length) empty.style.display = "block";
-              } else toast("Could not delete");
-            } catch (e) {
-              toast("Delete failed");
-            }
-          };
-
           grid.appendChild(card);
         });
       } catch (e) {
@@ -515,16 +504,15 @@
 
     function boot() {
       var tg = tgApp();
-      if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
-      if (readLaunchData()) {
-        showGate(false);
-        loadCredits();
+      if (tg) {
+        try { tg.ready(); tg.expand(); } catch (e) {}
       }
+      loadCredits();
     }
 
     var tries = 0;
     var timer = setInterval(function () {
-      tries += 1;
+      tries++;
       boot();
       if (readLaunchData() || tries >= 12) {
         clearInterval(timer);

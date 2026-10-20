@@ -1,6 +1,6 @@
 "use strict";
 
-const { verifyInitData } = require("../lib/telegram");
+const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
 
 function sendJson(res, status, payload) {
@@ -19,7 +19,7 @@ module.exports = async function handler(req, res) {
     sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
-  const user = verifyInitData(req.headers["x-telegram-init-data"], process.env.TELEGRAM_BOT_TOKEN);
+  const user = userFromRequest(req, process.env.TELEGRAM_BOT_TOKEN);
   if (!user) {
     sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
     return;

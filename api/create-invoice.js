@@ -1,6 +1,6 @@
 "use strict";
 
-const { verifyInitData } = require("../lib/telegram");
+const { userFromRequest } = require("../lib/telegram");
 
 const PACKS = {
   pack_50:  { title: "50 Credits",  description: "50 generation credits",  credits: 50,  stars: 50 },
@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const user = verifyInitData(req.headers["x-telegram-init-data"], botToken);
+  const user = userFromRequest(req, botToken);
   if (!user) {
     sendJson(res, 401, { error: "Open Stillframe from the Telegram bot to pay with Stars." });
     return;

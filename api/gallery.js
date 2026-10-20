@@ -1,6 +1,6 @@
 "use strict";
 
-const { verifyInitData } = require("../lib/telegram");
+const { userFromRequest } = require("../lib/telegram");
 
 function sendJson(res, status, payload) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -33,7 +33,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const user = verifyInitData(req.headers["x-telegram-init-data"], botToken);
+  const user = userFromRequest(req, botToken);
   if (!user) {
     sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
     return;

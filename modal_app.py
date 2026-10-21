@@ -192,8 +192,9 @@ def generate_for_mcp(arguments: dict) -> dict:
                 }],
                 "isError": True,
             }
+        detail = str(exc).replace("\n", " ")[:180]
         return {
-            "content": [{"type": "text", "text": f"Generation failed ({type(exc).__name__})."}],
+            "content": [{"type": "text", "text": f"Generation failed ({type(exc).__name__}: {detail})."}],
             "isError": True,
         }
     finally:
@@ -342,20 +343,23 @@ class Flux3Klein:
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
-        # ModularPipeline is the official Diffusers path for FLUX 3 Klein
-        pipe = ModularPipeline.from_pretrained(
-            WEIGHTS_DIR,
-            local_files_only=True,
+        # The 9B prompt upsampler is a separate repo and is not on this volume.
+        # Leaving its block in makes load_components build a processor-less
+        # upsampler, and every call dies on processor.apply_chat_template.
+        loaded = ModularPipeline.from_pretrained(WEIGHTS_DIR, local_files_only=True)
+        loaded.blocks.sub_blocks.pop("prompt_upsampler")
+        pipe = loaded.blocks.init_pipeline(WEIGHTS_DIR)
+        pipe.load_components(
+            dtype={"vae": torch.float32, "default": torch.bfloat16},
         )
-        pipe.load_components(dtype={"vae": torch.float32, "default": torch.bfloat16})
         pipe.to("cuda")
 
         self.pipe = pipe
         self.images_this_wake = 0
 
-        # Warm kernels for the sizes we serve
-        for w, h in [(1024, 1024), (768, 1344), (1344, 768)]:
-            self._png("warmup", w, h)
+        # One cheap pass so the snapshot includes the loaded weights.
+        # Real requests still run the full 50 steps.
+        self._png("warmup", 1024, 1024)
 
     @modal.enter(snap=False)
     def wake(self) -> None:
@@ -375,14 +379,15 @@ class Flux3Klein:
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
-        # Base checkpoint: 50 steps, guidance ~3.5 (official defaults)
+        # Base checkpoint defaults: 50 steps, guidance 3.5 on the guider.
+        # guidance_scale is not a call argument on this pipeline.
+        steps = 1 if prompt == "warmup" else 50
         with torch.inference_mode():
             out = self.pipe(
                 prompt=prompt if prompt != "warmup" else "a simple gray square",
                 height=height,
                 width=width,
-                num_inference_steps=50,
-                guidance_scale=3.5,
+                num_inference_steps=steps,
                 generator=generator,
                 output="images",
             )

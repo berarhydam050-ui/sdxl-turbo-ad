@@ -67,12 +67,14 @@ stats = modal.Dict.from_name("sdxl-stats", create_if_missing=True)
 # Hugging Face token for gated model access
 hf_secret = modal.Secret.from_name("huggingface-secret")
 
-# Latest diffusers (ModularPipeline + FLUX 3 support) + solid torch stack
+# Latest diffusers (ModularPipeline + FLUX 3 support) + solid torch stack.
+# torchvision is required by Qwen3VLVideoProcessor / the text-encoder processor.
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
     .pip_install(
         "torch==2.6.0",
+        "torchvision==0.21.0",
         index_url="https://download.pytorch.org/whl/cu124",
     )
     .pip_install(
@@ -87,7 +89,10 @@ image = (
         "protobuf",
         "einops",
     )
-    .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
+    .env({
+        "HF_HUB_ENABLE_HF_TRANSFER": "1",
+        "HF_XET_HIGH_PERFORMANCE": "1",
+    })
 )
 
 

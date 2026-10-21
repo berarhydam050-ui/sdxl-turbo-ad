@@ -4,7 +4,6 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
@@ -15,11 +14,10 @@ WEIGHTS_DIR = "/cache/sdxl-turbo"
 READY_MARKER = "/cache/sdxl-turbo/.complete"
 MODEL_ID = "stabilityai/sdxl-turbo"
 
-# Cost guards – almost no users, so keep everything cheap and safe
+# Cost guards
 MAX_PENDING = 40          # private queue (Telegram etc.)
 MCP_MAX = 1               # only 1 concurrent MCP call (GPU is single)
 WAKE_MAX = 4              # one GPU wake-up may draw at most 4 pictures
-DAILY_MAX = 40            # hard daily stop across the whole app (UTC day)
 
 SIZES = {"1:1": (512, 512), "9:16": (448, 768), "16:9": (768, 448)}
 STYLES = {
@@ -70,29 +68,6 @@ def pending_count() -> int:
         return 0
 
 
-def today_utc() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
-
-
-def daily_count() -> int:
-    """Return today's generation count. Resets automatically on a new UTC day."""
-    try:
-        if stats.get("daily_date") != today_utc():
-            stats["daily_date"] = today_utc()
-            stats["daily"] = 0
-            return 0
-        return int(stats["daily"])
-    except (KeyError, TypeError, ValueError):
-        stats["daily_date"] = today_utc()
-        stats["daily"] = 0
-        return 0
-
-
-def bump_daily() -> None:
-    count = daily_count()
-    stats["daily"] = count + 1
-
-
 def mcp_begin() -> bool:
     try:
         inflight = int(stats["mcp_inflight"])
@@ -118,7 +93,7 @@ def mcp_tool_schema() -> dict:
         "description": (
             "Generate one image with SDXL Turbo from a text prompt. "
             "The first call after the GPU has been idle can take about a minute. "
-            f"Hard limits: max {WAKE_MAX} images per GPU wake-up, max {DAILY_MAX} per day."
+            f"Limit: max {WAKE_MAX} images per GPU wake-up."
         ),
         "inputSchema": {
             "type": "object",
@@ -159,16 +134,6 @@ def generate_for_mcp(arguments: dict) -> dict:
             "isError": True,
         }
 
-    # Hard daily stop – protects the bill even if many strangers call the public MCP
-    if daily_count() >= DAILY_MAX:
-        return {
-            "content": [{
-                "type": "text",
-                "text": f"Daily limit of {DAILY_MAX} images reached. Try again tomorrow (UTC).",
-            }],
-            "isError": True,
-        }
-
     suffix = STYLES[style]
     final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
     width, height = SIZES[ratio]
@@ -180,7 +145,6 @@ def generate_for_mcp(arguments: dict) -> dict:
         }
     try:
         png = SDXLTurbo().render.remote(final_prompt, width, height)
-        bump_daily()
     except Exception as exc:
         msg = str(exc)
         if "WAKE_LIMIT" in msg:
@@ -239,7 +203,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "1.1.0"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "1.2.0"},
             },
         }
     if method == "ping":
@@ -402,14 +366,7 @@ class SDXLTurbo:
     def generate(self, job_id: str, prompt: str, width: int, height: int) -> None:
         t0 = time.perf_counter()
         try:
-            # Also respect daily limit for private (Telegram) path
-            if daily_count() >= DAILY_MAX:
-                store[job_id] = {"ok": False}
-                print(f"[job {job_id[:8]}] rejected – daily limit")
-                return
-
             png_bytes = self._png(prompt, width, height)
-            bump_daily()
             t_gen = time.perf_counter() - t0
 
             store[job_id] = {
@@ -441,9 +398,6 @@ def submit(body: dict):
         raise HTTPException(status_code=400, detail="Prompt must be 1 to 300 characters")
     if style not in STYLES or ratio not in SIZES:
         raise HTTPException(status_code=400, detail="Bad style or size")
-
-    if daily_count() >= DAILY_MAX:
-        raise HTTPException(status_code=429, detail=f"Daily limit of {DAILY_MAX} images reached")
 
     suffix = STYLES[style]
     final_prompt = normalize_prompt(prompt + (" " + suffix if suffix else ""))
@@ -533,7 +487,7 @@ def mcp():
             "ok": True,
             "mcp": "/mcp",
             "tool": "generate_image",
-            "limits": {"wake_max": WAKE_MAX, "daily_max": DAILY_MAX},
+            "limits": {"wake_max": WAKE_MAX},
         }
 
     @web.get("/mcp")

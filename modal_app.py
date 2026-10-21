@@ -99,15 +99,14 @@ def cache_weights() -> str:
 @app.cls(
     image=image,
     gpu="T4",
-    cpu=0.5,                    # lowered for cost
-    memory=8192,                # lowered (SDXL Turbo only needs ~6GB)
+    cpu=0.5,
+    memory=8192,
     volumes={"/cache": weights},
     timeout=120,
     startup_timeout=900,
-    # T4 is billed the whole time the container is up, including idle.
-    # 2 seconds is the shortest Modal allows → GPU stops almost immediately.
+    # Keep GPU off as soon as possible
     scaledown_window=2,
-    min_containers=0,           # never keep warm
+    min_containers=0,           # no warm containers
     buffer_containers=0,
     max_containers=1,
     enable_memory_snapshot=True,
@@ -117,16 +116,16 @@ def cache_weights() -> str:
 class SDXLTurbo:
     @modal.enter(snap=True)
     def load(self) -> None:
+        """Everything here is captured in the GPU memory snapshot.
+        Do as much work as possible so later cold starts are fast."""
         if not Path(READY_MARKER).exists():
-            raise RuntimeError("Weights are not on the volume yet.")
+            raise RuntimeError("Weights are not on the volume yet. Run cache_weights first.")
 
         import torch
         from diffusers import AutoPipelineForText2Image
 
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
-        # Containers usually serve one image. Algorithm search can burn
-        # 30-60s of T4 time and then the process exits.
         torch.backends.cudnn.benchmark = False
 
         pipe = AutoPipelineForText2Image.from_pretrained(
@@ -138,6 +137,7 @@ class SDXLTurbo:
         )
         pipe.set_progress_bar_config(disable=True)
         pipe = pipe.to("cuda")
+
         try:
             pipe.unet.to(memory_format=torch.channels_last)
         except Exception:
@@ -148,15 +148,16 @@ class SDXLTurbo:
             pass
 
         self.pipe = pipe
-        # Capture CUDA init + first generation in the snapshot
-        # so later cold starts are as fast as possible.
-        self._png("photo", 512, 512)
+
+        # Warm up with the real sizes we serve so the snapshot
+        # includes the CUDA graphs / kernels for all of them.
+        for w, h in [(512, 512), (448, 768), (768, 448)]:
+            self._png("warmup", w, h)
 
     @modal.enter(snap=False)
     def wake(self) -> None:
         import torch
-
-        # Snapshot restore would otherwise repeat the same RNG stream.
+        # Break the deterministic RNG that snapshot restore would otherwise keep
         torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
     def _png(self, prompt: str, width: int, height: int) -> bytes:
@@ -164,6 +165,7 @@ class SDXLTurbo:
 
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
+
         with torch.inference_mode():
             picture = self.pipe(
                 prompt=prompt,
@@ -173,6 +175,7 @@ class SDXLTurbo:
                 height=height,
                 generator=generator,
             ).images[0]
+
         buffer = io.BytesIO()
         picture.save(buffer, format="PNG", compress_level=1)
         return buffer.getvalue()

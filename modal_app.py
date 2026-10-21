@@ -8,7 +8,7 @@ from pathlib import Path
 
 import modal
 
-APP_NAME = "flux3-klein"
+APP_NAME = "sdxl-turbo"
 VOLUME_NAME = "flux3-klein-base-weights"
 WEIGHTS_DIR = "/cache/flux3-klein-base"
 READY_MARKER = "/cache/flux3-klein-base/.complete"
@@ -61,8 +61,8 @@ SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
-store = modal.Dict.from_name("flux3-results", create_if_missing=True)
-stats = modal.Dict.from_name("flux3-stats", create_if_missing=True)
+store = modal.Dict.from_name("sdxl-results", create_if_missing=True)
+stats = modal.Dict.from_name("sdxl-stats", create_if_missing=True)
 
 # Hugging Face token for gated model access
 hf_secret = modal.Secret.from_name("huggingface-secret")
@@ -240,7 +240,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "flux3-klein", "version": "2.0.0"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.0.0"},
             },
         }
     if method == "ping":
@@ -425,7 +425,7 @@ class Flux3Klein:
 
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
-@modal.fastapi_endpoint(method="POST", label="flux3-submit", requires_proxy_auth=True, docs=False)
+@modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
     from fastapi import HTTPException
 
@@ -454,7 +454,7 @@ def submit(body: dict):
 
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
-@modal.fastapi_endpoint(method="GET", label="flux3-result", requires_proxy_auth=True, docs=False)
+@modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
 def result(job_id: str):
     from fastapi import HTTPException
     from fastapi.responses import Response
@@ -481,9 +481,9 @@ def result(job_id: str):
     scaledown_window=2,
     max_containers=2,
 )
-@modal.asgi_app(label="flux3-klein-mcp", requires_proxy_auth=False)
+@modal.asgi_app(label="sdxl-turbo-mcp", requires_proxy_auth=False)
 def mcp():
-    """Public MCP server. Submit and result stay private."""
+    """Public MCP for Grok on the sdxl-turbo app. Model is FLUX 3 Klein. Submit and result stay private."""
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, Response
 

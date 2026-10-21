@@ -5,6 +5,7 @@ const credits = require("../lib/credits");
 
 const STYLES = new Set(["none", "photo", "anime", "cyberpunk", "3d", "fantasy", "cinematic"]);
 const RATIOS = new Set(["1:1", "9:16", "16:9"]);
+const MAX_REF_IMAGES = 10;
 
 function sendJson(res, status, payload) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -39,6 +40,15 @@ module.exports = async function handler(req, res) {
   const style = STYLES.has(body.style) ? body.style : "none";
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
 
+  // Optional reference images (base64 or data-URL strings), max 10
+  let images = null;
+  if (Array.isArray(body.images) && body.images.length) {
+    images = body.images
+      .filter((x) => typeof x === "string" && x.trim())
+      .slice(0, MAX_REF_IMAGES);
+    if (!images.length) images = null;
+  }
+
   if (!prompt || prompt.length > 500) {
     sendJson(res, 400, { error: "Prompt must be 1 to 500 characters" });
     return;
@@ -56,6 +66,9 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const payloadBody = { prompt, style, ratio };
+  if (images) payloadBody.images = images;
+
   let upstream;
   try {
     upstream = await fetch(endpoint, {
@@ -65,7 +78,7 @@ module.exports = async function handler(req, res) {
         "Modal-Key": proxyKey,
         "Modal-Secret": proxySecret
       },
-      body: JSON.stringify({ prompt, style, ratio }),
+      body: JSON.stringify(payloadBody),
       signal: AbortSignal.timeout(45000)
     });
   } catch (error) {

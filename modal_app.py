@@ -8,22 +8,34 @@ from pathlib import Path
 
 import modal
 
-APP_NAME = "sdxl-turbo"
-VOLUME_NAME = "sdxl-turbo-weights"
-WEIGHTS_DIR = "/cache/sdxl-turbo"
-READY_MARKER = "/cache/sdxl-turbo/.complete"
-MODEL_ID = "stabilityai/sdxl-turbo"
+APP_NAME = "flux3-klein"
+VOLUME_NAME = "flux3-klein-base-weights"
+WEIGHTS_DIR = "/cache/flux3-klein-base"
+READY_MARKER = "/cache/flux3-klein-base/.complete"
+MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 
 # Cost guards
-MAX_PENDING = 40          # private queue (Telegram etc.)
-MCP_MAX = 1               # only 1 concurrent MCP call (GPU is single)
-WAKE_MAX = 4              # one GPU wake-up may draw at most 4 pictures
+MAX_PENDING = 40
+MCP_MAX = 1
+WAKE_MAX = 3  # Base is slower/heavier; keep wake batch small
 
-SIZES = {"1:1": (512, 512), "9:16": (448, 768), "16:9": (768, 448)}
+# Higher native res – model is strong at 1024
+SIZES = {
+    "1:1": (1024, 1024),
+    "9:16": (768, 1344),
+    "16:9": (1344, 768),
+}
+
 STYLES = {
-    "none": "masterpiece, best quality, highly detailed, sharp focus",
-    "photo": "photorealistic, natural light, sharp detail, realistic anatomy, correct hands, masterpiece",
-    "anime": "anime style, clean lineart, vibrant color, well-proportioned figure, masterpiece",
+    "none": "masterpiece, best quality, highly detailed, sharp focus, coherent anatomy",
+    "photo": (
+        "photorealistic, natural light, sharp detail, realistic anatomy, "
+        "correct hands and fingers, masterpiece, 8k"
+    ),
+    "anime": (
+        "anime style, clean lineart, vibrant color, well-proportioned figure, "
+        "masterpiece, detailed"
+    ),
     "cyberpunk": (
         "cyberpunk, neon pink and electric blue lightning energy, glowing neon veins, "
         "heavy rain, wet fur with water droplets, volumetric rain, neon city lights, "
@@ -31,10 +43,12 @@ STYLES = {
     ),
     "3d": "3d render, soft studio light, detailed, correct proportions, masterpiece",
     "fantasy": "fantasy illustration, painterly, dramatic light, coherent anatomy, masterpiece",
-    "cinematic": "cinematic still, film grain, wide lighting, sharp focus, realistic proportions, masterpiece",
+    "cinematic": (
+        "cinematic still, film grain, wide lighting, sharp focus, "
+        "realistic proportions, masterpiece"
+    ),
 }
 
-# Strong default negative – applied on every generation (no extra cost)
 DEFAULT_NEGATIVE = (
     "deformed, extra limbs, extra arms, extra legs, extra fingers, missing fingers, "
     "fused fingers, bad hands, malformed hands, mutated hands, poorly drawn hands, "
@@ -47,25 +61,27 @@ SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
-store = modal.Dict.from_name("sdxl-results", create_if_missing=True)
-stats = modal.Dict.from_name("sdxl-stats", create_if_missing=True)
+store = modal.Dict.from_name("flux3-results", create_if_missing=True)
+stats = modal.Dict.from_name("flux3-stats", create_if_missing=True)
 
+# Latest diffusers (ModularPipeline + FLUX 3 support) + solid torch stack
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(
-        "torch==2.5.1",
+        "torch==2.6.0",
         index_url="https://download.pytorch.org/whl/cu124",
     )
     .pip_install(
-        "diffusers==0.32.2",
-        "transformers==4.47.1",
-        "accelerate==1.2.1",
+        "git+https://github.com/huggingface/diffusers.git",
+        "transformers>=4.51.0",
+        "accelerate>=1.3.0",
         "safetensors",
         "huggingface_hub[hf_transfer]",
         "fastapi[standard]",
         "pillow",
         "sentencepiece",
         "protobuf",
+        "einops",
     )
     .env({"HF_HUB_ENABLE_HF_TRANSFER": "1"})
 )
@@ -105,8 +121,8 @@ def mcp_tool_schema() -> dict:
     return {
         "name": "generate_image",
         "description": (
-            "Generate one image with SDXL Turbo from a text prompt. "
-            "The first call after the GPU has been idle can take about a minute. "
+            "Generate one high-quality image with FLUX 3 Image Klein Base (50 steps). "
+            "First call after idle can take 20–60 s while the GPU wakes. "
             f"Limit: max {WAKE_MAX} images per GPU wake-up."
         ),
         "inputSchema": {
@@ -115,7 +131,7 @@ def mcp_tool_schema() -> dict:
             "properties": {
                 "prompt": {
                     "type": "string",
-                    "description": "What to draw, 1 to 300 characters",
+                    "description": "What to draw, 1 to 500 characters (longer detailed prompts work best)",
                 },
                 "style": {
                     "type": "string",
@@ -137,9 +153,9 @@ def generate_for_mcp(arguments: dict) -> dict:
     prompt = normalize_prompt(str(arguments.get("prompt", "")))
     style = str(arguments.get("style") or "none")
     ratio = str(arguments.get("ratio") or "1:1")
-    if not prompt or len(prompt) > 300:
+    if not prompt or len(prompt) > 500:
         return {
-            "content": [{"type": "text", "text": "Prompt must be 1 to 300 characters."}],
+            "content": [{"type": "text", "text": "Prompt must be 1 to 500 characters."}],
             "isError": True,
         }
     if style not in STYLES or ratio not in SIZES:
@@ -158,14 +174,17 @@ def generate_for_mcp(arguments: dict) -> dict:
             "isError": True,
         }
     try:
-        png = SDXLTurbo().render.remote(final_prompt, width, height)
+        png = Flux3Klein().render.remote(final_prompt, width, height)
     except Exception as exc:
         msg = str(exc)
         if "WAKE_LIMIT" in msg:
             return {
                 "content": [{
                     "type": "text",
-                    "text": f"This GPU wake-up already drew {WAKE_MAX} pictures. Wait ~10 s for it to shut down, then try again.",
+                    "text": (
+                        f"This GPU wake-up already drew {WAKE_MAX} pictures. "
+                        "Wait ~15 s for it to shut down, then try again."
+                    ),
                 }],
                 "isError": True,
             }
@@ -217,7 +236,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "1.4.0"},
+                "serverInfo": {"name": "flux3-klein", "version": "2.0.0"},
             },
         }
     if method == "ping":
@@ -250,13 +269,14 @@ def mcp_rpc(body: dict):
     image=image,
     volumes={"/cache": weights},
     cpu=2.0,
-    memory=8192,
-    timeout=30 * 60,
+    memory=16384,
+    timeout=60 * 60,
     scaledown_window=2,
     min_containers=0,
     max_containers=1,
 )
 def cache_weights() -> str:
+    """Download FLUX 3 Image Klein Base weights once onto the Modal Volume."""
     marker = Path(READY_MARKER)
     if marker.exists():
         return "cached"
@@ -264,12 +284,12 @@ def cache_weights() -> str:
     from huggingface_hub import snapshot_download
 
     Path(WEIGHTS_DIR).mkdir(parents=True, exist_ok=True)
+    # Skip quantized variants and anything we do not need for ModularPipeline
     snapshot_download(
         MODEL_ID,
         local_dir=WEIGHTS_DIR,
         ignore_patterns=[
-            "sd_xl_turbo_1.0.safetensors",
-            "sd_xl_turbo_1.0_fp16.safetensors",
+            "variants/**",
             "**/*.onnx",
             "**/*.onnx_data",
             "**/*.msgpack",
@@ -284,14 +304,13 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="T4",
-    cpu=0.5,
-    memory=6144,
+    gpu="L40S",  # 48 GB – comfortable for Base BF16
+    cpu=2.0,
+    memory=16384,
     volumes={"/cache": weights},
-    timeout=180,
-    startup_timeout=900,
-    # Keep GPU off as soon as possible
-    scaledown_window=2,
+    timeout=300,
+    startup_timeout=1200,
+    scaledown_window=5,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,
@@ -299,61 +318,44 @@ def cache_weights() -> str:
     experimental_options={"enable_gpu_snapshot": True},
 )
 @modal.concurrent(max_inputs=1)
-class SDXLTurbo:
+class Flux3Klein:
     @modal.enter(snap=True)
     def load(self) -> None:
-        """Everything here is captured in the GPU memory snapshot.
-        Do as much work as possible so later cold starts are fast."""
+        """Load model into GPU and warm it so the snapshot is useful."""
         if not Path(READY_MARKER).exists():
             raise RuntimeError("Weights are not on the volume yet. Run cache_weights first.")
 
         import torch
-        from diffusers import AutoPipelineForText2Image
+        from diffusers import ModularPipeline
 
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
-        torch.backends.cudnn.benchmark = False
 
-        pipe = AutoPipelineForText2Image.from_pretrained(
+        # ModularPipeline is the official Diffusers path for FLUX 3 Klein
+        pipe = ModularPipeline.from_pretrained(
             WEIGHTS_DIR,
-            torch_dtype=torch.float16,
-            variant="fp16",
             local_files_only=True,
-            use_safetensors=True,
         )
-        pipe.set_progress_bar_config(disable=True)
-        pipe = pipe.to("cuda")
-
-        try:
-            pipe.unet.to(memory_format=torch.channels_last)
-        except Exception:
-            pass
-        try:
-            pipe.fuse_qkv_projections()
-        except Exception:
-            pass
+        pipe.load_components(dtype={"vae": torch.float32, "default": torch.bfloat16})
+        pipe.to("cuda")
 
         self.pipe = pipe
-        self.images_this_wake = 0   # reset on every new container / snapshot restore
+        self.images_this_wake = 0
 
-        # Warm up with the real sizes we serve so the snapshot
-        # includes the CUDA graphs / kernels for all of them.
-        for w, h in [(512, 512), (448, 768), (768, 448)]:
+        # Warm kernels for the sizes we serve
+        for w, h in [(1024, 1024), (768, 1344), (1344, 768)]:
             self._png("warmup", w, h)
 
     @modal.enter(snap=False)
     def wake(self) -> None:
         import torch
-        # Break the deterministic RNG that snapshot restore would otherwise keep
+
         torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
-        # Fresh wake → allow another batch of up to WAKE_MAX images
         self.images_this_wake = 0
 
     def _png(self, prompt: str, width: int, height: int) -> bytes:
         import torch
 
-        # Hard limit: one wake-up may draw at most WAKE_MAX real pictures
-        # (warmup calls are ignored because they use the special prompt)
         if prompt != "warmup":
             if getattr(self, "images_this_wake", 0) >= WAKE_MAX:
                 raise RuntimeError("WAKE_LIMIT")
@@ -362,17 +364,24 @@ class SDXLTurbo:
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
-        # 6 steps on SDXL Turbo = best quality still cheap & fast on T4
+        # Base checkpoint: 50 steps, guidance ~3.5 (official defaults)
         with torch.inference_mode():
-            picture = self.pipe(
-                prompt=prompt,
-                negative_prompt=DEFAULT_NEGATIVE if prompt != "warmup" else None,
-                num_inference_steps=6,
-                guidance_scale=0.0,
-                width=width,
+            out = self.pipe(
+                prompt=prompt if prompt != "warmup" else "a simple gray square",
                 height=height,
+                width=width,
+                num_inference_steps=50,
+                guidance_scale=3.5,
                 generator=generator,
-            ).images[0]
+                output="images",
+            )
+            # ModularPipeline can return list or dict depending on version
+            if isinstance(out, dict):
+                picture = out["images"][0]
+            elif isinstance(out, (list, tuple)):
+                picture = out[0]
+            else:
+                picture = out
 
         buffer = io.BytesIO()
         picture.save(buffer, format="PNG", compress_level=1)
@@ -384,13 +393,15 @@ class SDXLTurbo:
         try:
             png_bytes = self._png(prompt, width, height)
             t_gen = time.perf_counter() - t0
-
             store[job_id] = {
                 "ok": True,
                 "png": base64.b64encode(png_bytes).decode("ascii"),
             }
             t_total = time.perf_counter() - t0
-            print(f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  size={width}x{height}")
+            print(
+                f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  "
+                f"size={width}x{height}"
+            )
         except Exception as e:
             store[job_id] = {"ok": False}
             print(f"[job {job_id[:8]}] FAILED after {time.perf_counter()-t0:.2f}s: {e}")
@@ -410,8 +421,8 @@ def submit(body: dict):
     prompt = normalize_prompt(str(body.get("prompt", "")))
     style = str(body.get("style") or "none")
     ratio = str(body.get("ratio") or "1:1")
-    if not prompt or len(prompt) > 300:
-        raise HTTPException(status_code=400, detail="Prompt must be 1 to 300 characters")
+    if not prompt or len(prompt) > 500:
+        raise HTTPException(status_code=400, detail="Prompt must be 1 to 500 characters")
     if style not in STYLES or ratio not in SIZES:
         raise HTTPException(status_code=400, detail="Bad style or size")
 
@@ -424,7 +435,7 @@ def submit(body: dict):
     job_id = str(uuid.uuid4())
     stats["pending"] = pending + 1
     try:
-        SDXLTurbo().generate.spawn(job_id, final_prompt, width, height)
+        Flux3Klein().generate.spawn(job_id, final_prompt, width, height)
     except Exception:
         stats["pending"] = pending
         raise
@@ -459,9 +470,9 @@ def result(job_id: str):
     scaledown_window=2,
     max_containers=2,
 )
-@modal.asgi_app(label="sdxl-turbo-mcp", requires_proxy_auth=False)
+@modal.asgi_app(label="flux3-klein-mcp", requires_proxy_auth=False)
 def mcp():
-    """Public MCP server for Grok. No proxy token. Submit and result stay private."""
+    """Public MCP server. Submit and result stay private."""
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, Response
 
@@ -492,7 +503,9 @@ def mcp():
             headers={
                 "Access-Control-Allow-Origin": "*",
                 "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-                "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization",
+                "Access-Control-Allow-Headers": (
+                    "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization"
+                ),
                 "Access-Control-Max-Age": "600",
             },
         )
@@ -503,6 +516,7 @@ def mcp():
             "ok": True,
             "mcp": "/mcp",
             "tool": "generate_image",
+            "model": "FLUX 3 Image Klein Base",
             "limits": {"wake_max": WAKE_MAX},
         }
 
@@ -525,17 +539,21 @@ def mcp():
         except Exception:
             return reply(
                 400,
-                {"jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32700, "message": "Parse error"}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32700, "message": "Parse error"},
+                },
                 accept,
             )
         if isinstance(body, list):
             return reply(
                 400,
-                {"jsonrpc": "2.0",
-                "id": None,
-                "error": {"code": -32600, "message": "Batch not supported"}},
+                {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "Batch not supported"},
+                },
                 accept,
             )
         status, payload = mcp_rpc(body)

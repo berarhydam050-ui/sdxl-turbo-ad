@@ -1,6 +1,7 @@
 import base64
 import io
 import os
+import time
 import uuid
 from pathlib import Path
 
@@ -100,7 +101,7 @@ def cache_weights() -> str:
     image=image,
     gpu="T4",
     cpu=0.5,
-    memory=8192,
+    memory=6144,                    # lowered from 8192 to reduce memory billing
     volumes={"/cache": weights},
     timeout=120,
     startup_timeout=900,
@@ -182,13 +183,20 @@ class SDXLTurbo:
 
     @modal.method()
     def generate(self, job_id: str, prompt: str, width: int, height: int) -> None:
+        t0 = time.perf_counter()
         try:
+            png_bytes = self._png(prompt, width, height)
+            t_gen = time.perf_counter() - t0
+
             store[job_id] = {
                 "ok": True,
-                "png": base64.b64encode(self._png(prompt, width, height)).decode("ascii"),
+                "png": base64.b64encode(png_bytes).decode("ascii"),
             }
-        except Exception:
+            t_total = time.perf_counter() - t0
+            print(f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  size={width}x{height}")
+        except Exception as e:
             store[job_id] = {"ok": False}
+            print(f"[job {job_id[:8]}] FAILED after {time.perf_counter()-t0:.2f}s: {e}")
         finally:
             stats["pending"] = max(0, pending_count() - 1)
 

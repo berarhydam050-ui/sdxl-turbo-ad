@@ -66,7 +66,7 @@ module.exports = async function handler(req, res) {
         "Modal-Secret": proxySecret
       },
       body: JSON.stringify({ prompt, style, ratio }),
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(45000)   // increased from 15s to 45s for cold starts
     });
   } catch (error) {
     await credits.refund(user.id).catch(() => {});

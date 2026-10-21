@@ -21,22 +21,26 @@ WAKE_MAX = 4              # one GPU wake-up may draw at most 4 pictures
 
 SIZES = {"1:1": (512, 512), "9:16": (448, 768), "16:9": (768, 448)}
 STYLES = {
-    "none": "",
-    "photo": "photorealistic, natural light, sharp detail, realistic anatomy, correct hands",
-    "anime": "anime style, clean lineart, vibrant color, well-proportioned figure",
-    "cyberpunk": "cyberpunk, neon rain, night city, detailed, sharp focus",
-    "3d": "3d render, soft studio light, detailed, correct proportions",
-    "fantasy": "fantasy illustration, painterly, dramatic light, coherent anatomy",
-    "cinematic": "cinematic still, film grain, wide lighting, sharp focus, realistic proportions",
+    "none": "masterpiece, best quality, highly detailed, sharp focus",
+    "photo": "photorealistic, natural light, sharp detail, realistic anatomy, correct hands, masterpiece",
+    "anime": "anime style, clean lineart, vibrant color, well-proportioned figure, masterpiece",
+    "cyberpunk": (
+        "cyberpunk, neon pink and electric blue lightning energy, glowing neon veins, "
+        "heavy rain, wet fur with water droplets, volumetric rain, neon city lights, "
+        "cinematic lighting, dramatic atmosphere, highly detailed, sharp focus, masterpiece"
+    ),
+    "3d": "3d render, soft studio light, detailed, correct proportions, masterpiece",
+    "fantasy": "fantasy illustration, painterly, dramatic light, coherent anatomy, masterpiece",
+    "cinematic": "cinematic still, film grain, wide lighting, sharp focus, realistic proportions, masterpiece",
 }
 
 # Strong default negative – applied on every generation (no extra cost)
 DEFAULT_NEGATIVE = (
     "deformed, extra limbs, extra arms, extra legs, extra fingers, missing fingers, "
     "fused fingers, bad hands, malformed hands, mutated hands, poorly drawn hands, "
-    "extra limbs, floating limbs, disconnected limbs, mutated, disfigured, "
-    "distorted face, bad face, blurry, low resolution, overlapping anatomy, "
-    "cropped, out of frame, text, watermark, logo"
+    "floating limbs, disconnected limbs, mutated, disfigured, distorted face, bad face, "
+    "blurry, low resolution, overlapping anatomy, cropped, out of frame, text, watermark, "
+    "logo, jpeg artifacts, noise, oversaturated, ugly, duplicate"
 )
 
 SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
@@ -213,7 +217,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "1.3.0"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "1.4.0"},
             },
         }
     if method == "ping":
@@ -358,14 +362,12 @@ class SDXLTurbo:
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
-        # 4 steps is the sweet spot for SDXL Turbo:
-        # still very fast on T4, much better anatomy & detail than 1 step.
-        # Negative prompt is free (same single forward pass).
+        # 6 steps on SDXL Turbo = best quality still cheap & fast on T4
         with torch.inference_mode():
             picture = self.pipe(
                 prompt=prompt,
                 negative_prompt=DEFAULT_NEGATIVE if prompt != "warmup" else None,
-                num_inference_steps=4,
+                num_inference_steps=6,
                 guidance_scale=0.0,
                 width=width,
                 height=height,
@@ -523,13 +525,17 @@ def mcp():
         except Exception:
             return reply(
                 400,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+                {"jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": "Parse error"}},
                 accept,
             )
         if isinstance(body, list):
             return reply(
                 400,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Batch not supported"}},
+                {"jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32600, "message": "Batch not supported"}},
                 accept,
             )
         status, payload = mcp_rpc(body)

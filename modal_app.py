@@ -415,7 +415,7 @@ class Flux3Klein:
 
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
-@modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
+@modal.fastapi_endpoint(method="POST", label="flux3-submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
     from fastapi import HTTPException
 
@@ -444,7 +444,7 @@ def submit(body: dict):
 
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
-@modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
+@modal.fastapi_endpoint(method="GET", label="flux3-result", requires_proxy_auth=True, docs=False)
 def result(job_id: str):
     from fastapi import HTTPException
     from fastapi.responses import Response
@@ -560,6 +560,12 @@ def mcp():
         status, payload = mcp_rpc(body)
         return reply(status, payload, accept)
 
-    web.add_api_route("/mcp", handle, methods=["POST"])
-    web.add_api_route("/", handle, methods=["POST"])
+    @web.post("/mcp")
+    async def mcp_post(request: Request):
+        return await handle(request)
+
+    @web.post("/")
+    async def root_post(request: Request):
+        return await handle(request)
+
     return web

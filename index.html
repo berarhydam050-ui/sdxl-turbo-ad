@@ -57,6 +57,13 @@
       padding: 14px; font: inherit; margin-bottom: 12px;
     }
     textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .chip {
+      padding: 8px 12px; border-radius: 999px; background: var(--raise);
+      border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 600;
+    }
+    .chip.on { background: var(--accent); color: var(--ink); border-color: transparent; }
+    .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; width: 100%; }
     .btn {
       width: 100%; border: 0; border-radius: 999px; background: var(--accent);
       color: var(--ink); font: 600 15px/1 inherit; padding: 14px 22px; cursor: pointer;
@@ -127,7 +134,26 @@
         <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
       </div>
       <textarea id="prompt" maxlength="300" placeholder="Describe the image you want…"></textarea>
-      <p class="hint">Each image costs 5 credits</p>
+
+      <div class="label">Style</div>
+      <div class="row" id="styles">
+        <button type="button" class="chip on" data-style="none">None</button>
+        <button type="button" class="chip" data-style="photo">Photo</button>
+        <button type="button" class="chip" data-style="anime">Anime</button>
+        <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
+        <button type="button" class="chip" data-style="3d">3D</button>
+        <button type="button" class="chip" data-style="fantasy">Fantasy</button>
+        <button type="button" class="chip" data-style="cinematic">Cinematic</button>
+      </div>
+
+      <div class="label">Ratio</div>
+      <div class="row" id="ratios">
+        <button type="button" class="chip on" data-ratio="1:1">1:1</button>
+        <button type="button" class="chip" data-ratio="9:16">9:16</button>
+        <button type="button" class="chip" data-ratio="16:9">16:9</button>
+      </div>
+
+      <p class="hint">Each image costs 5 credits · improved 4-step Turbo</p>
       <button class="btn" id="btn-generate" type="button">Generate Image</button>
       <div class="packs" id="packs" hidden>
         <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
@@ -156,6 +182,8 @@
   (function () {
     var currentImageUrl = "";
     var currentPrompt = "";
+    var selectedStyle = "none";
+    var selectedRatio = "1:1";
 
     function tgApp() {
       return window.Telegram && window.Telegram.WebApp;
@@ -208,6 +236,24 @@
       document.getElementById("gate").hidden = !on;
       document.getElementById("packs").hidden = on;
     }
+
+    // Style chips
+    document.querySelectorAll("#styles .chip").forEach(function (chip) {
+      chip.onclick = function () {
+        document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); });
+        chip.classList.add("on");
+        selectedStyle = chip.dataset.style;
+      };
+    });
+
+    // Ratio chips
+    document.querySelectorAll("#ratios .chip").forEach(function (chip) {
+      chip.onclick = function () {
+        document.querySelectorAll("#ratios .chip").forEach(function (c) { c.classList.remove("on"); });
+        chip.classList.add("on");
+        selectedRatio = chip.dataset.ratio;
+      };
+    });
 
     document.querySelectorAll(".tab").forEach(function (tab) {
       tab.onclick = function () {
@@ -265,7 +311,12 @@
         var res = await fetch("/api/generate", {
           method: "POST",
           headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
-          body: JSON.stringify({ prompt: prompt, style: "none", ratio: "1:1", init_data: initData })
+          body: JSON.stringify({
+            prompt: prompt,
+            style: selectedStyle,
+            ratio: selectedRatio,
+            init_data: initData
+          })
         });
         var data = await res.json();
 

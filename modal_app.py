@@ -99,15 +99,15 @@ def cache_weights() -> str:
 @app.cls(
     image=image,
     gpu="T4",
-    cpu=1.0,
-    memory=16384,
+    cpu=0.5,                    # lowered for cost
+    memory=8192,                # lowered (SDXL Turbo only needs ~6GB)
     volumes={"/cache": weights},
     timeout=120,
     startup_timeout=900,
     # T4 is billed the whole time the container is up, including idle.
-    # 2 seconds is the shortest Modal allows.
+    # 2 seconds is the shortest Modal allows → GPU stops almost immediately.
     scaledown_window=2,
-    min_containers=0,
+    min_containers=0,           # never keep warm
     buffer_containers=0,
     max_containers=1,
     enable_memory_snapshot=True,
@@ -148,7 +148,8 @@ class SDXLTurbo:
             pass
 
         self.pipe = pipe
-        # Capture CUDA init in the snapshot so later cold starts skip it.
+        # Capture CUDA init + first generation in the snapshot
+        # so later cold starts are as fast as possible.
         self._png("photo", 512, 512)
 
     @modal.enter(snap=False)

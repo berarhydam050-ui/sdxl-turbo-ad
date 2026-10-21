@@ -64,6 +64,9 @@ weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
 store = modal.Dict.from_name("flux3-results", create_if_missing=True)
 stats = modal.Dict.from_name("flux3-stats", create_if_missing=True)
 
+# Hugging Face token for gated model access
+hf_secret = modal.Secret.from_name("huggingface-secret")
+
 # Latest diffusers (ModularPipeline + FLUX 3 support) + solid torch stack
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -269,6 +272,7 @@ def mcp_rpc(body: dict):
 @app.function(
     image=image,
     volumes={"/cache": weights},
+    secrets=[hf_secret],
     cpu=2.0,
     memory=16384,
     timeout=60 * 60,
@@ -282,13 +286,19 @@ def cache_weights() -> str:
     if marker.exists():
         return "cached"
 
-    from huggingface_hub import snapshot_download
+    from huggingface_hub import snapshot_download, login
+
+    # Authenticate with the HF token from the secret
+    token = os.environ.get("HF_TOKEN")
+    if token:
+        login(token=token, add_to_git_credential=False)
 
     Path(WEIGHTS_DIR).mkdir(parents=True, exist_ok=True)
     # Skip quantized variants and anything we do not need for ModularPipeline
     snapshot_download(
         MODEL_ID,
         local_dir=WEIGHTS_DIR,
+        token=token,
         ignore_patterns=[
             "variants/**",
             "**/*.onnx",

@@ -1,5 +1,6 @@
 import base64
 import io
+import os
 import uuid
 from pathlib import Path
 
@@ -98,19 +99,23 @@ def cache_weights() -> str:
 @app.cls(
     image=image,
     gpu="T4",
-    cpu=2.0,
+    cpu=1.0,
     memory=16384,
     volumes={"/cache": weights},
-    timeout=180,
-    # Shut down almost immediately after the last generate (min idle bill).
-    scaledown_window=1,
+    timeout=120,
+    startup_timeout=900,
+    # T4 is billed the whole time the container is up, including idle.
+    # 2 seconds is the shortest Modal allows.
+    scaledown_window=2,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,
+    enable_memory_snapshot=True,
+    experimental_options={"enable_gpu_snapshot": True},
 )
 @modal.concurrent(max_inputs=1)
 class SDXLTurbo:
-    @modal.enter()
+    @modal.enter(snap=True)
     def load(self) -> None:
         if not Path(READY_MARKER).exists():
             raise RuntimeError("Weights are not on the volume yet.")
@@ -120,7 +125,9 @@ class SDXLTurbo:
 
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
-        torch.backends.cudnn.benchmark = True
+        # Containers usually serve one image. Algorithm search can burn
+        # 30-60s of T4 time and then the process exits.
+        torch.backends.cudnn.benchmark = False
 
         pipe = AutoPipelineForText2Image.from_pretrained(
             WEIGHTS_DIR,
@@ -130,18 +137,32 @@ class SDXLTurbo:
             use_safetensors=True,
         )
         pipe.set_progress_bar_config(disable=True)
-
         pipe = pipe.to("cuda")
         try:
             pipe.unet.to(memory_format=torch.channels_last)
         except Exception:
             pass
+        try:
+            pipe.fuse_qkv_projections()
+        except Exception:
+            pass
 
         self.pipe = pipe
+        # Capture CUDA init in the snapshot so later cold starts skip it.
+        self._png("photo", 512, 512)
+
+    @modal.enter(snap=False)
+    def wake(self) -> None:
+        import torch
+
+        # Snapshot restore would otherwise repeat the same RNG stream.
+        torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
     def _png(self, prompt: str, width: int, height: int) -> bytes:
         import torch
 
+        generator = torch.Generator(device="cuda")
+        generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
         with torch.inference_mode():
             picture = self.pipe(
                 prompt=prompt,
@@ -149,9 +170,10 @@ class SDXLTurbo:
                 guidance_scale=0.0,
                 width=width,
                 height=height,
+                generator=generator,
             ).images[0]
         buffer = io.BytesIO()
-        picture.save(buffer, format="PNG", compress_level=6)
+        picture.save(buffer, format="PNG", compress_level=1)
         return buffer.getvalue()
 
     @modal.method()

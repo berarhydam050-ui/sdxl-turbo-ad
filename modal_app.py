@@ -5,6 +5,7 @@ import os
 import time
 import uuid
 from pathlib import Path
+from typing import List, Optional
 
 import modal
 
@@ -18,6 +19,7 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 MAX_PENDING = 40
 MCP_MAX = 1
 WAKE_MAX = 3  # Base is slower/heavier; keep wake batch small
+MAX_REF_IMAGES = 10  # FLUX 3 Klein supports up to 10 reference images
 
 # Higher native res – model is strong at 1024
 SIZES = {
@@ -100,6 +102,37 @@ def normalize_prompt(value: str) -> str:
     return " ".join(value.split())
 
 
+def decode_ref_images(raw_list) -> Optional[List]:
+    """Decode a list of base64 (or data-URL) strings into PIL Images.
+
+    Returns None when there are no valid images. Caps at MAX_REF_IMAGES.
+    """
+    if not raw_list or not isinstance(raw_list, list):
+        return None
+    from PIL import Image
+
+    out = []
+    for item in raw_list[:MAX_REF_IMAGES]:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        b64 = item.strip()
+        # Strip data URL prefix if present
+        if "," in b64 and b64.lower().startswith("data:"):
+            b64 = b64.split(",", 1)[1]
+        try:
+            data = base64.b64decode(b64)
+            img = Image.open(io.BytesIO(data)).convert("RGB")
+            # Model wants at least 256px on each side
+            w, h = img.size
+            if w < 256 or h < 256:
+                scale = max(256 / w, 256 / h)
+                img = img.resize((int(w * scale), int(h * scale)), Image.LANCZOS)
+            out.append(img)
+        except Exception:
+            continue
+    return out or None
+
+
 def pending_count() -> int:
     try:
         return int(stats["pending"])
@@ -131,6 +164,8 @@ def mcp_tool_schema() -> dict:
         "name": "generate_image",
         "description": (
             "Generate one high-quality image with FLUX 3 Image Klein Base (50 steps). "
+            "Optionally pass 1–10 reference images (base64) for Gemini-style multi-reference "
+            "generation/editing. Refer to them in the prompt as <ref_image_0>, <ref_image_1>, … "
             "First call after idle can take 20–60 s while the GPU wakes. "
             f"Limit: max {WAKE_MAX} images per GPU wake-up."
         ),
@@ -140,7 +175,10 @@ def mcp_tool_schema() -> dict:
             "properties": {
                 "prompt": {
                     "type": "string",
-                    "description": "What to draw, 1 to 500 characters (longer detailed prompts work best)",
+                    "description": (
+                        "What to draw, 1 to 500 characters. When using references, describe the "
+                        "final image and mention <ref_image_0>, <ref_image_1>, … in order."
+                    ),
                 },
                 "style": {
                     "type": "string",
@@ -152,6 +190,15 @@ def mcp_tool_schema() -> dict:
                     "enum": list(SIZES.keys()),
                     "description": "Frame shape",
                 },
+                "images": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "Optional list of 1–10 reference images as base64 (or data-URL) strings. "
+                        "Order matches <ref_image_0>, <ref_image_1>, … in the prompt."
+                    ),
+                    "maxItems": MAX_REF_IMAGES,
+                },
             },
             "required": ["prompt"],
         },
@@ -162,6 +209,7 @@ def generate_for_mcp(arguments: dict) -> dict:
     prompt = normalize_prompt(str(arguments.get("prompt", "")))
     style = str(arguments.get("style") or "none")
     ratio = str(arguments.get("ratio") or "1:1")
+    raw_images = arguments.get("images")
     if not prompt or len(prompt) > 500:
         return {
             "content": [{"type": "text", "text": "Prompt must be 1 to 500 characters."}],
@@ -176,6 +224,10 @@ def generate_for_mcp(arguments: dict) -> dict:
     suffix = STYLES[style]
     final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
     width, height = SIZES[ratio]
+    # Pass raw base64 list through; GPU side will decode (keeps CPU function light)
+    ref_b64 = None
+    if isinstance(raw_images, list) and raw_images:
+        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
 
     if not mcp_begin():
         return {
@@ -183,7 +235,7 @@ def generate_for_mcp(arguments: dict) -> dict:
             "isError": True,
         }
     try:
-        png = Flux3Klein().render.remote(final_prompt, width, height)
+        png = Flux3Klein().render.remote(final_prompt, width, height, ref_b64)
     except Exception as exc:
         msg = str(exc)
         if "WAKE_LIMIT" in msg:
@@ -205,9 +257,11 @@ def generate_for_mcp(arguments: dict) -> dict:
     finally:
         mcp_end()
 
+    n_ref = len(ref_b64) if ref_b64 else 0
+    note = f" with {n_ref} reference(s)" if n_ref else ""
     return {
         "content": [
-            {"type": "text", "text": f"Generated a {width}x{height} image ({style})."},
+            {"type": "text", "text": f"Generated a {width}x{height} image ({style}){note}."},
             {
                 "type": "image",
                 "data": base64.b64encode(png).decode("ascii"),
@@ -246,7 +300,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.0.0"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.1.0"},
             },
         }
     if method == "ping":
@@ -395,7 +449,13 @@ class Flux3Klein:
         torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
         self.images_this_wake = 0
 
-    def _png(self, prompt: str, width: int, height: int) -> bytes:
+    def _png(
+        self,
+        prompt: str,
+        width: int,
+        height: int,
+        ref_b64: Optional[List[str]] = None,
+    ) -> bytes:
         import torch
 
         if prompt != "warmup":
@@ -407,17 +467,22 @@ class Flux3Klein:
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
         # Base checkpoint defaults: 50 steps, guidance 3.5 on the guider.
-        # guidance_scale is not a call argument on this pipeline.
         steps = 1 if prompt == "warmup" else 50
+        ref_images = decode_ref_images(ref_b64) if ref_b64 else None
+
+        kwargs = dict(
+            prompt=prompt if prompt != "warmup" else "a simple gray square",
+            height=height,
+            width=width,
+            num_inference_steps=steps,
+            generator=generator,
+            output="images",
+        )
+        if ref_images:
+            kwargs["image"] = ref_images
+
         with torch.inference_mode():
-            out = self.pipe(
-                prompt=prompt if prompt != "warmup" else "a simple gray square",
-                height=height,
-                width=width,
-                num_inference_steps=steps,
-                generator=generator,
-                output="images",
-            )
+            out = self.pipe(**kwargs)
             # ModularPipeline can return list or dict depending on version
             if isinstance(out, dict):
                 picture = out["images"][0]
@@ -431,19 +496,27 @@ class Flux3Klein:
         return buffer.getvalue()
 
     @modal.method()
-    def generate(self, job_id: str, prompt: str, width: int, height: int) -> None:
+    def generate(
+        self,
+        job_id: str,
+        prompt: str,
+        width: int,
+        height: int,
+        ref_b64: Optional[List[str]] = None,
+    ) -> None:
         t0 = time.perf_counter()
         try:
-            png_bytes = self._png(prompt, width, height)
+            png_bytes = self._png(prompt, width, height, ref_b64)
             t_gen = time.perf_counter() - t0
             store[job_id] = {
                 "ok": True,
                 "png": base64.b64encode(png_bytes).decode("ascii"),
             }
             t_total = time.perf_counter() - t0
+            n_ref = len(ref_b64) if ref_b64 else 0
             print(
                 f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  "
-                f"size={width}x{height}"
+                f"size={width}x{height}  refs={n_ref}"
             )
         except Exception as e:
             store[job_id] = {"ok": False}
@@ -452,8 +525,14 @@ class Flux3Klein:
             stats["pending"] = max(0, pending_count() - 1)
 
     @modal.method()
-    def render(self, prompt: str, width: int, height: int) -> bytes:
-        return self._png(prompt, width, height)
+    def render(
+        self,
+        prompt: str,
+        width: int,
+        height: int,
+        ref_b64: Optional[List[str]] = None,
+    ) -> bytes:
+        return self._png(prompt, width, height, ref_b64)
 
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
@@ -469,6 +548,11 @@ def submit(body: dict):
     if style not in STYLES or ratio not in SIZES:
         raise HTTPException(status_code=400, detail="Bad style or size")
 
+    raw_images = body.get("images")
+    ref_b64 = None
+    if isinstance(raw_images, list) and raw_images:
+        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
+
     suffix = STYLES[style]
     final_prompt = normalize_prompt(prompt + (" " + suffix if suffix else ""))
     width, height = SIZES[ratio]
@@ -478,7 +562,7 @@ def submit(body: dict):
     job_id = str(uuid.uuid4())
     stats["pending"] = pending + 1
     try:
-        Flux3Klein().generate.spawn(job_id, final_prompt, width, height)
+        Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64)
     except Exception:
         stats["pending"] = pending
         raise
@@ -560,7 +644,8 @@ def mcp():
             "mcp": "/mcp",
             "tool": "generate_image",
             "model": "FLUX 3 Image Klein Base",
-            "limits": {"wake_max": WAKE_MAX},
+            "features": ["text-to-image", "multi-reference (up to 10 images)"],
+            "limits": {"wake_max": WAKE_MAX, "max_ref_images": MAX_REF_IMAGES},
         }
 
     @web.get("/mcp")

@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 import time
 import uuid
@@ -13,6 +14,7 @@ WEIGHTS_DIR = "/cache/sdxl-turbo"
 READY_MARKER = "/cache/sdxl-turbo/.complete"
 MODEL_ID = "stabilityai/sdxl-turbo"
 MAX_PENDING = 40
+MCP_MAX = 2
 SIZES = {"1:1": (512, 512), "9:16": (448, 768), "16:9": (768, 448)}
 STYLES = {
     "none": "",
@@ -23,6 +25,7 @@ STYLES = {
     "fantasy": "fantasy illustration, painterly, dramatic light",
     "cinematic": "cinematic still, film grain, wide lighting",
 }
+SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
@@ -59,6 +62,157 @@ def pending_count() -> int:
         return int(stats["pending"])
     except KeyError:
         return 0
+
+
+def mcp_begin() -> bool:
+    try:
+        inflight = int(stats["mcp_inflight"])
+    except (KeyError, TypeError, ValueError):
+        inflight = 0
+    if inflight >= MCP_MAX:
+        return False
+    stats["mcp_inflight"] = inflight + 1
+    return True
+
+
+def mcp_end() -> None:
+    try:
+        inflight = int(stats["mcp_inflight"])
+    except (KeyError, TypeError, ValueError):
+        inflight = 0
+    stats["mcp_inflight"] = max(0, inflight - 1)
+
+
+def mcp_tool_schema() -> dict:
+    return {
+        "name": "generate_image",
+        "description": (
+            "Generate one image with SDXL Turbo from a text prompt. "
+            "The first call after the GPU has been idle can take about a minute."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "prompt": {
+                    "type": "string",
+                    "description": "What to draw, 1 to 300 characters",
+                },
+                "style": {
+                    "type": "string",
+                    "enum": list(STYLES.keys()),
+                    "description": "Optional look",
+                },
+                "ratio": {
+                    "type": "string",
+                    "enum": list(SIZES.keys()),
+                    "description": "Frame shape",
+                },
+            },
+            "required": ["prompt"],
+        },
+    }
+
+
+def generate_for_mcp(arguments: dict) -> dict:
+    prompt = normalize_prompt(str(arguments.get("prompt", "")))
+    style = str(arguments.get("style") or "none")
+    ratio = str(arguments.get("ratio") or "1:1")
+    if not prompt or len(prompt) > 300:
+        return {
+            "content": [{"type": "text", "text": "Prompt must be 1 to 300 characters."}],
+            "isError": True,
+        }
+    if style not in STYLES or ratio not in SIZES:
+        return {
+            "content": [{"type": "text", "text": "Style or ratio is not supported."}],
+            "isError": True,
+        }
+    suffix = STYLES[style]
+    final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
+    width, height = SIZES[ratio]
+    if not mcp_begin():
+        return {
+            "content": [{"type": "text", "text": "The model is busy. Try again in a moment."}],
+            "isError": True,
+        }
+    try:
+        png = SDXLTurbo().render.remote(final_prompt, width, height)
+    except Exception as exc:
+        return {
+            "content": [{"type": "text", "text": f"Generation failed ({type(exc).__name__})."}],
+            "isError": True,
+        }
+    finally:
+        mcp_end()
+    return {
+        "content": [
+            {"type": "text", "text": f"Generated a {width}x{height} image ({style})."},
+            {
+                "type": "image",
+                "data": base64.b64encode(png).decode("ascii"),
+                "mimeType": "image/png",
+            },
+        ],
+        "isError": False,
+    }
+
+
+def mcp_rpc(body: dict):
+    if not isinstance(body, dict) or not isinstance(body.get("method"), str):
+        return 400, {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid request"},
+        }
+    method = body["method"]
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    has_id = "id" in body and body["id"] is not None
+    req_id = body.get("id")
+    if method.startswith("notifications/"):
+        return 202, None
+    if not has_id:
+        return 400, {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32600, "message": "Invalid request"},
+        }
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        version = requested if requested in SUPPORTED_MCP else "2025-03-26"
+        return 200, {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": version,
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "sdxl-turbo", "version": "1.0.0"},
+            },
+        }
+    if method == "ping":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    if method == "tools/list":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [mcp_tool_schema()]}}
+    if method == "tools/call":
+        if params.get("name") != "generate_image" or not isinstance(params.get("arguments") or {}, dict):
+            return 200, {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": "Unknown tool"},
+            }
+        arguments = params.get("arguments") or {}
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": generate_for_mcp(arguments)}
+    if method == "resources/list":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"resources": []}}
+    if method == "prompts/list":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": []}}
+    if method == "logging/setLevel":
+        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}
+    return 200, {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": "Method not found: " + method},
+    }
 
 
 @app.function(
@@ -103,7 +257,7 @@ def cache_weights() -> str:
     cpu=0.5,
     memory=6144,                    # lowered from 8192 to reduce memory billing
     volumes={"/cache": weights},
-    timeout=120,
+    timeout=180,
     startup_timeout=900,
     # Keep GPU off as soon as possible
     scaledown_window=2,
@@ -200,6 +354,10 @@ class SDXLTurbo:
         finally:
             stats["pending"] = max(0, pending_count() - 1)
 
+    @modal.method()
+    def render(self, prompt: str, width: int, height: int) -> bytes:
+        return self._png(prompt, width, height)
+
 
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
@@ -247,3 +405,89 @@ def result(job_id: str):
         media_type="image/png",
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.function(
+    image=image,
+    cpu=0.25,
+    memory=512,
+    timeout=300,
+    scaledown_window=2,
+    max_containers=2,
+)
+@modal.asgi_app(label="sdxl-turbo-mcp", requires_proxy_auth=False)
+def mcp():
+    """Public MCP server for Grok. No proxy token. Submit and result stay private."""
+    from fastapi import FastAPI, Request
+    from fastapi.responses import JSONResponse, Response
+
+    web = FastAPI()
+    cors = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Expose-Headers": "Mcp-Session-Id, MCP-Protocol-Version",
+        "Cache-Control": "no-store",
+    }
+
+    def reply(status: int, payload, accept: str):
+        if status == 202 or payload is None:
+            return Response(status_code=202, headers=cors)
+        wants_sse = "text/event-stream" in accept and "application/json" not in accept
+        if wants_sse:
+            data = json.dumps(payload, separators=(",", ":"))
+            return Response(
+                content=f"event: message\ndata: {data}\n\n",
+                media_type="text/event-stream",
+                headers=cors,
+            )
+        return JSONResponse(payload, status_code=status, headers=cors)
+
+    @web.options("/{rest:path}")
+    async def options(rest: str = ""):
+        return Response(
+            status_code=204,
+            headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization",
+                "Access-Control-Max-Age": "600",
+            },
+        )
+
+    @web.get("/")
+    async def health():
+        return {"ok": True, "mcp": "/mcp", "tool": "generate_image"}
+
+    @web.get("/mcp")
+    async def mcp_get():
+        return Response(
+            status_code=405,
+            headers={"Allow": "POST, DELETE, OPTIONS", "Access-Control-Allow-Origin": "*"},
+        )
+
+    @web.delete("/mcp")
+    async def mcp_delete():
+        return Response(status_code=200, headers={"Access-Control-Allow-Origin": "*"})
+
+    async def handle(request: Request):
+        accept = request.headers.get("accept", "")
+        raw = await request.body()
+        try:
+            body = json.loads(raw.decode("utf-8") if raw else "")
+        except Exception:
+            return reply(
+                400,
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+                accept,
+            )
+        if isinstance(body, list):
+            return reply(
+                400,
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Batch not supported"}},
+                accept,
+            )
+        status, payload = mcp_rpc(body)
+        return reply(status, payload, accept)
+
+    web.add_api_route("/mcp", handle, methods=["POST"])
+    web.add_api_route("/", handle, methods=["POST"])
+    return web

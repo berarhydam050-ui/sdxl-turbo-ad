@@ -343,12 +343,34 @@ class Flux3Klein:
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
 
-        # The 9B prompt upsampler is a separate repo and is not on this volume.
-        # Leaving its block in makes load_components build a processor-less
-        # upsampler, and every call dies on processor.apply_chat_template.
+        # The 9B prompt upsampler lives in a separate repo and is NOT on this volume.
+        # If its block stays in the pipeline, load_components builds a processor-less
+        # upsampler and every call dies with:
+        #   AttributeError: 'NoneType' object has no attribute 'apply_chat_template'
+        #
+        # Official recipe (diffusers docs):
+        #   blocks = ModularPipeline.from_pretrained(...).blocks
+        #   blocks.sub_blocks.pop("prompt_upsampler")
+        #   pipe = blocks.init_pipeline(...)
         loaded = ModularPipeline.from_pretrained(WEIGHTS_DIR, local_files_only=True)
-        loaded.blocks.sub_blocks.pop("prompt_upsampler")
-        pipe = loaded.blocks.init_pipeline(WEIGHTS_DIR)
+        blocks = loaded.blocks
+
+        # Top-level pop (most common)
+        if hasattr(blocks, "sub_blocks") and "prompt_upsampler" in blocks.sub_blocks:
+            blocks.sub_blocks.pop("prompt_upsampler")
+            print("[load] popped top-level prompt_upsampler")
+
+        # Some Auto / nested layouts keep it under workflow sub-blocks
+        if hasattr(blocks, "sub_blocks"):
+            for name, sub in list(blocks.sub_blocks.items()):
+                if hasattr(sub, "sub_blocks") and "prompt_upsampler" in getattr(sub, "sub_blocks", {}):
+                    sub.sub_blocks.pop("prompt_upsampler")
+                    print(f"[load] popped nested prompt_upsampler under {name}")
+
+        remaining = list(getattr(blocks, "sub_blocks", {}).keys()) if hasattr(blocks, "sub_blocks") else []
+        print(f"[load] remaining blocks: {remaining}")
+
+        pipe = blocks.init_pipeline(WEIGHTS_DIR)
         pipe.load_components(
             dtype={"vae": torch.float32, "default": torch.bfloat16},
         )

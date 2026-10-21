@@ -67,6 +67,7 @@ stats = modal.Dict.from_name("flux3-stats", create_if_missing=True)
 # Latest diffusers (ModularPipeline + FLUX 3 support) + solid torch stack
 image = (
     modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git")
     .pip_install(
         "torch==2.6.0",
         index_url="https://download.pytorch.org/whl/cu124",

@@ -133,7 +133,7 @@
         </ol>
         <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
       </div>
-      <textarea id="prompt" maxlength="300" placeholder="Describe the image you want…"></textarea>
+      <textarea id="prompt" maxlength="500" placeholder="Describe the image in detail. Longer prompts look better on FLUX 3 Klein."></textarea>
 
       <div class="label">Style</div>
       <div class="row" id="styles">
@@ -153,7 +153,7 @@
         <button type="button" class="chip" data-ratio="16:9">16:9</button>
       </div>
 
-      <p class="hint">Each image costs 5 credits · improved 4-step Turbo</p>
+      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps</p>
       <button class="btn" id="btn-generate" type="button">Generate Image</button>
       <div class="packs" id="packs" hidden>
         <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
@@ -302,7 +302,7 @@
 
       var btn = document.getElementById("btn-generate");
       btn.disabled = true;
-      setStatus("Generating…");
+      setStatus("Waking FLUX 3 Klein…");
       document.getElementById("after-actions").hidden = true;
       document.getElementById("ph").hidden = false;
       document.getElementById("result").hidden = true;
@@ -338,8 +338,8 @@
 
         var imageUrl = "";
         var started = Date.now();
-        while (Date.now() - started < 150000) {
-          setStatus("Drawing… " + Math.max(1, Math.round((Date.now() - started) / 1000)) + "s");
+        while (Date.now() - started < 360000) {
+          setStatus("FLUX 3 Klein is drawing… " + Math.max(1, Math.round((Date.now() - started) / 1000)) + "s");
           var poll = await fetch(
             "/api/result?job_id=" + encodeURIComponent(jobId) + "&init_data=" + encodeURIComponent(initData),
             { headers: authHeaders(initData) }

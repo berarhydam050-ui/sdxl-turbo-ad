@@ -39,8 +39,8 @@ module.exports = async function handler(req, res) {
   const style = STYLES.has(body.style) ? body.style : "none";
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
 
-  if (!prompt || prompt.length > 300) {
-    sendJson(res, 400, { error: "Prompt must be 1 to 300 characters" });
+  if (!prompt || prompt.length > 500) {
+    sendJson(res, 400, { error: "Prompt must be 1 to 500 characters" });
     return;
   }
 
@@ -66,7 +66,7 @@ module.exports = async function handler(req, res) {
         "Modal-Secret": proxySecret
       },
       body: JSON.stringify({ prompt, style, ratio }),
-      signal: AbortSignal.timeout(45000)   // increased from 15s to 45s for cold starts
+      signal: AbortSignal.timeout(45000)
     });
   } catch (error) {
     await credits.refund(user.id).catch(() => {});

@@ -19,7 +19,7 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 MAX_PENDING = 40
 MCP_MAX = 1
 WAKE_MAX = 8  # Amortize cold starts across sequential gens
-NUM_INFERENCE_STEPS = 50  # Full quality; idle cost via scaledown_window=10
+NUM_INFERENCE_STEPS = 50  # Full quality; idle cost via scaledown_window
 MAX_REF_IMAGES = 10
 
 SIZES = {
@@ -97,6 +97,8 @@ image = (
     .env({
         "HF_HUB_ENABLE_HF_TRANSFER": "1",
         "HF_XET_HIGH_PERFORMANCE": "1",
+        "TORCHINDUCTOR_CACHE_DIR": "/tmp/torchinductor",
+        "TORCHINDUCTOR_FX_GRAPH_CACHE": "1",
     })
 )
 
@@ -303,7 +305,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.1"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.2"},
             },
         }
     if method == "ping":
@@ -381,8 +383,8 @@ def cache_weights() -> str:
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    scaledown_window=10,
-    min_containers=0,
+    scaledown_window=30,          # slightly longer so snapshot stays warm longer
+    min_containers=0,             # no permanent warm GPU (as requested)
     buffer_containers=0,
     max_containers=1,
     enable_memory_snapshot=True,
@@ -398,8 +400,11 @@ class Flux3Klein:
         import torch
         from diffusers import ModularPipeline
 
+        # Aggressive CUDA settings for faster restore + inference
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
+        torch.set_float32_matmul_precision("high")
 
         loaded = ModularPipeline.from_pretrained(WEIGHTS_DIR, local_files_only=True)
         blocks = loaded.blocks
@@ -423,9 +428,50 @@ class Flux3Klein:
         )
         pipe.to("cuda")
 
+        # ------------------------------------------------------------------
+        # Aggressive: compile the heaviest component (transformer) so that
+        # after snapshot restore the first real generation is already fast.
+        # ------------------------------------------------------------------
+        try:
+            # Different ModularPipeline versions expose the transformer differently
+            transformer = None
+            if hasattr(pipe, "transformer"):
+                transformer = pipe.transformer
+            elif hasattr(pipe, "components") and "transformer" in pipe.components:
+                transformer = pipe.components["transformer"]
+            elif hasattr(pipe, "blocks") and hasattr(pipe.blocks, "transformer"):
+                transformer = pipe.blocks.transformer
+
+            if transformer is not None:
+                print("[load] torch.compile on transformer (reduce-overhead)")
+                compiled = torch.compile(
+                    transformer,
+                    mode="reduce-overhead",
+                    fullgraph=False,
+                )
+                if hasattr(pipe, "transformer"):
+                    pipe.transformer = compiled
+                elif hasattr(pipe, "components") and "transformer" in pipe.components:
+                    pipe.components["transformer"] = compiled
+                print("[load] transformer compiled successfully")
+            else:
+                print("[load] could not locate transformer for compile – skipping")
+        except Exception as e:
+            print(f"[load] torch.compile skipped: {e}")
+
         self.pipe = pipe
         self.images_this_wake = 0
+
+        # Real forward pass so the GPU snapshot captures the full CUDA state
+        # (including compiled kernels). This is the most important part for
+        # fast cold starts.
+        print("[load] running warmup forward pass for snapshot...")
         self._png("warmup", 1024, 1024)
+        print("[load] snapshot ready")
+
+        # Force a clean CUDA state before the snapshot is taken
+        torch.cuda.synchronize()
+        torch.cuda.empty_cache()
 
     @modal.enter(snap=False)
     def wake(self) -> None:
@@ -534,69 +580,8 @@ class Flux3Klein:
 @app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
-    from fastapi import HTTPException
-
-    prompt = normalize_prompt(str(body.get("prompt", "")))
-    style = str(body.get("style") or "none")
-    ratio = str(body.get("ratio") or "1:1")
-    if not prompt or len(prompt) > 500:
-        raise HTTPException(status_code=400, detail="Prompt must be 1 to 500 characters")
-    if style not in STYLES or ratio not in SIZES:
-        raise HTTPException(status_code=400, detail="Bad style or size")
-
-    raw_images = body.get("images")
-    ref_b64 = None
-    if isinstance(raw_images, list) and raw_images:
-        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
-
-    suffix = STYLES[style]
-    final_prompt = normalize_prompt(prompt + (" " + suffix if suffix else ""))
-    width, height = SIZES[ratio]
-    pending = pending_count()
-    if pending >= MAX_PENDING:
-        raise HTTPException(status_code=429, detail="Line is full")
-    job_id = str(uuid.uuid4())
-    stats["pending"] = pending + 1
-    try:
-        Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64)
-    except Exception:
-        stats["pending"] = pending
-        raise
-    return {"job_id": job_id}
-
-
-@app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
-@modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
-def result(job_id: str):
-    from fastapi import HTTPException
-    from fastapi.responses import Response
-
-    try:
-        item = store[job_id]
-    except KeyError:
-        return Response(status_code=204)
-    del store[job_id]
-    if not item.get("ok"):
-        raise HTTPException(status_code=502, detail="Generation failed")
-    return Response(
-        content=base64.b64decode(item["png"]),
-        media_type="image/png",
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-@app.function(
-    image=image,
-    cpu=0.25,
-    memory=512,
-    timeout=300,
-    scaledown_window=2,
-    max_containers=2,
-)
-@modal.asgi_app(label="sdxl-turbo-mcp", requires_proxy_auth=False)
-def mcp():
-    from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, Response
+    from fastapi import FastAPI, Request, Response
+    from fastapi.responses import JSONResponse
 
     web = FastAPI()
     cors = {

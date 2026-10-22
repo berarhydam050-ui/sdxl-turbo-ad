@@ -18,11 +18,10 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 # Cost guards
 MAX_PENDING = 40
 MCP_MAX = 1
-WAKE_MAX = 8  # Hold warm GPU longer across sequential gens in a session
-NUM_INFERENCE_STEPS = 24  # 50→24: ~2x faster, targets ~₹0.5–1 GPU cost on warm L40S
-MAX_REF_IMAGES = 10  # FLUX 3 Klein supports up to 10 reference images
+WAKE_MAX = 8  # Amortize cold starts across sequential gens
+NUM_INFERENCE_STEPS = 50  # Full quality; idle cost via scaledown_window=10
+MAX_REF_IMAGES = 10
 
-# Higher native res – model is strong at 1024
 SIZES = {
     "1:1": (1024, 1024),
     "9:16": (768, 1344),
@@ -30,7 +29,10 @@ SIZES = {
 }
 
 STYLES = {
-    "none": "masterpiece, best quality, highly detailed, sharp focus, coherent anatomy",
+    "none": (
+        "masterpiece, best quality, highly detailed, sharp focus, "
+        "coherent anatomy, correct hands, natural proportions"
+    ),
     "photo": (
         "photorealistic photograph, natural skin texture with visible pores, "
         "accurate anatomy and hands, grounded contact shadows, realistic fabric folds, "
@@ -48,8 +50,9 @@ STYLES = {
     "3d": "3d render, soft studio light, detailed, correct proportions, masterpiece",
     "fantasy": "fantasy illustration, painterly, dramatic light, coherent anatomy, masterpiece",
     "cinematic": (
-        "cinematic still, film grain, wide lighting, sharp focus, "
-        "realistic proportions, masterpiece"
+        "cinematic still, subtle film grain, natural skin texture, "
+        "grounded contact shadows, wide lighting, sharp focus, "
+        "realistic proportions, no plastic skin, masterpiece"
     ),
 }
 
@@ -164,7 +167,7 @@ def mcp_tool_schema() -> dict:
     return {
         "name": "generate_image",
         "description": (
-            f"Generate one high-quality image with FLUX 3 Image Klein Base ({NUM_INFERENCE_STEPS} steps, fast). "
+            f"Generate one high-quality image with FLUX 3 Image Klein Base ({NUM_INFERENCE_STEPS} steps). "
             "Optionally pass 1–10 reference images (base64) for Gemini-style multi-reference "
             "generation/editing. Refer to them in the prompt as <ref_image_0>, <ref_image_1>, … "
             "First call after idle can take 20–60 s while the GPU wakes. "
@@ -300,7 +303,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.0"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.1"},
             },
         }
     if method == "ping":
@@ -341,7 +344,6 @@ def mcp_rpc(body: dict):
     max_containers=1,
 )
 def cache_weights() -> str:
-    """Download FLUX 3 Image Klein Base weights once onto the Modal Volume."""
     marker = Path(READY_MARKER)
     if marker.exists():
         return "cached"

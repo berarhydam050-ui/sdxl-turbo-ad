@@ -19,6 +19,7 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 MAX_PENDING = 40
 MCP_MAX = 1
 WAKE_MAX = 8  # Hold warm GPU longer across sequential gens in a session
+NUM_INFERENCE_STEPS = 24  # 50→24: ~2x faster, targets ~₹0.5–1 GPU cost on warm L40S
 MAX_REF_IMAGES = 10  # FLUX 3 Klein supports up to 10 reference images
 
 # Higher native res – model is strong at 1024
@@ -31,8 +32,9 @@ SIZES = {
 STYLES = {
     "none": "masterpiece, best quality, highly detailed, sharp focus, coherent anatomy",
     "photo": (
-        "photorealistic, natural light, sharp detail, realistic anatomy, "
-        "correct hands and fingers, masterpiece, 8k"
+        "photorealistic photograph, natural skin texture with visible pores, "
+        "accurate anatomy and hands, grounded contact shadows, realistic fabric folds, "
+        "soft natural light, no plastic skin, no CGI look, sharp focus, 85mm lens"
     ),
     "anime": (
         "anime style, clean lineart, vibrant color, well-proportioned figure, "
@@ -84,6 +86,7 @@ image = (
         "huggingface_hub[hf_transfer]",
         "fastapi[standard]",
         "pillow",
+        "numpy",
         "sentencepiece",
         "protobuf",
         "einops",
@@ -161,7 +164,7 @@ def mcp_tool_schema() -> dict:
     return {
         "name": "generate_image",
         "description": (
-            "Generate one high-quality image with FLUX 3 Image Klein Base (50 steps). "
+            f"Generate one high-quality image with FLUX 3 Image Klein Base ({NUM_INFERENCE_STEPS} steps, fast). "
             "Optionally pass 1–10 reference images (base64) for Gemini-style multi-reference "
             "generation/editing. Refer to them in the prompt as <ref_image_0>, <ref_image_1>, … "
             "First call after idle can take 20–60 s while the GPU wakes. "
@@ -297,7 +300,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.2.1"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.0"},
             },
         }
     if method == "ping":
@@ -370,13 +373,13 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="L40S",  # 48 GB – comfortable for Base BF16
+    gpu="L40S",
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    scaledown_window=10,  # Short idle hold — low cost; sequential gens may still cold-start
+    scaledown_window=10,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,
@@ -387,7 +390,6 @@ def cache_weights() -> str:
 class Flux3Klein:
     @modal.enter(snap=True)
     def load(self) -> None:
-        """Load model into GPU and warm it so the snapshot is useful."""
         if not Path(READY_MARKER).exists():
             raise RuntimeError("Weights are not on the volume yet. Run cache_weights first.")
 
@@ -447,7 +449,7 @@ class Flux3Klein:
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
-        steps = 1 if prompt == "warmup" else 50
+        steps = 1 if prompt == "warmup" else NUM_INFERENCE_STEPS
         ref_images = decode_ref_images(ref_b64) if ref_b64 else None
 
         kwargs = dict(
@@ -469,6 +471,19 @@ class Flux3Klein:
                 picture = out[0]
             else:
                 picture = out
+
+        # Light photographic grain (CPU) — reduces plastic/VAE-smooth look
+        if prompt != "warmup":
+            try:
+                import numpy as np
+                from PIL import Image as PILImage
+
+                arr = np.asarray(picture.convert("RGB"), dtype=np.float32)
+                grain = np.random.default_rng().normal(0.0, 3.2, arr.shape).astype(np.float32)
+                arr = np.clip(arr + grain, 0, 255).astype(np.uint8)
+                picture = PILImage.fromarray(arr, mode="RGB")
+            except Exception:
+                pass
 
         buffer = io.BytesIO()
         picture.save(buffer, format="PNG", compress_level=1)
@@ -495,7 +510,7 @@ class Flux3Klein:
             n_ref = len(ref_b64) if ref_b64 else 0
             print(
                 f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  "
-                f"size={width}x{height}  refs={n_ref}"
+                f"size={width}x{height}  refs={n_ref}  steps={NUM_INFERENCE_STEPS}"
             )
         except Exception as e:
             store[job_id] = {"ok": False}
@@ -578,7 +593,6 @@ def result(job_id: str):
 )
 @modal.asgi_app(label="sdxl-turbo-mcp", requires_proxy_auth=False)
 def mcp():
-    """Public MCP for Grok. Model is FLUX 3 Klein. Submit/result stay private."""
     from fastapi import FastAPI, Request
     from fastapi.responses import JSONResponse, Response
 
@@ -623,7 +637,8 @@ def mcp():
             "mcp": "/mcp",
             "tool": "generate_image",
             "model": "FLUX 3 Image Klein Base",
-            "features": ["text-to-image", "multi-reference (up to 10 images)"],
+            "steps": NUM_INFERENCE_STEPS,
+            "features": ["text-to-image", "multi-reference (up to 10 images)", "film-grain"],
             "limits": {"wake_max": WAKE_MAX, "max_ref_images": MAX_REF_IMAGES},
         }
 
@@ -646,21 +661,13 @@ def mcp():
         except Exception:
             return reply(
                 400,
-                {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32700, "message": "Parse error"},
-                },
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
                 accept,
             )
         if isinstance(body, list):
             return reply(
                 400,
-                {
-                    "jsonrpc": "2.0",
-                    "id": None,
-                    "error": {"code": -32600, "message": "Batch not supported"},
-                },
+                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Batch not supported"}},
                 accept,
             )
         status, payload = mcp_rpc(body)

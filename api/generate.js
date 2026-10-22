@@ -79,7 +79,9 @@ module.exports = async function handler(req, res) {
         "Modal-Secret": proxySecret
       },
       body: JSON.stringify(payloadBody),
-      signal: AbortSignal.timeout(45000)
+      // 50-step Base needs ~45-50s pure generation + possible cold start.
+      // 45s was too short and caused "Generation failed".
+      signal: AbortSignal.timeout(120000)
     });
   } catch (error) {
     await credits.refund(user.id).catch(() => {});

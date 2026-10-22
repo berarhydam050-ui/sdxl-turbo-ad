@@ -2,8 +2,8 @@
   "framework": null,
   "outputDirectory": ".",
   "functions": {
-    "api/generate.js": { "maxDuration": 60 },
-    "api/result.js": { "maxDuration": 60 },
+    "api/generate.js": { "maxDuration": 120 },
+    "api/result.js": { "maxDuration": 120 },
     "api/credits.js": { "maxDuration": 15 },
     "api/reward.js": { "maxDuration": 15 },
     "api/gallery.js": { "maxDuration": 15 },

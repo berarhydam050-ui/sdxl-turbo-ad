@@ -178,7 +178,7 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="L40S",
+    gpu="A100",                    # switched from L40S → A100 80GB
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},

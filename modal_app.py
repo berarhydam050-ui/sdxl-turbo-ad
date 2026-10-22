@@ -18,8 +18,8 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 # Cost guards
 MAX_PENDING = 40
 MCP_MAX = 1
-WAKE_MAX = 8  # Amortize cold starts across sequential gens
-NUM_INFERENCE_STEPS = 50  # Full quality; idle cost via scaledown_window
+WAKE_MAX = 8
+NUM_INFERENCE_STEPS = 50
 MAX_REF_IMAGES = 10
 
 SIZES = {
@@ -55,14 +55,6 @@ STYLES = {
         "realistic proportions, no plastic skin, masterpiece"
     ),
 }
-
-DEFAULT_NEGATIVE = (
-    "deformed, extra limbs, extra arms, extra legs, extra fingers, missing fingers, "
-    "fused fingers, bad hands, malformed hands, mutated hands, poorly drawn hands, "
-    "floating limbs, disconnected limbs, mutated, disfigured, distorted face, bad face, "
-    "blurry, low resolution, overlapping anatomy, cropped, out of frame, text, watermark, "
-    "logo, jpeg artifacts, noise, oversaturated, ugly, duplicate"
-)
 
 SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
@@ -106,7 +98,6 @@ def normalize_prompt(value: str) -> str:
 
 
 def decode_ref_images(raw_list) -> Optional[List]:
-    """Decode base64/data-URL refs into PIL RGB. Cap 10. Side in [256, 768]."""
     if not raw_list or not isinstance(raw_list, list):
         return None
     from PIL import Image
@@ -142,194 +133,6 @@ def pending_count() -> int:
         return int(stats["pending"])
     except KeyError:
         return 0
-
-
-def mcp_begin() -> bool:
-    try:
-        inflight = int(stats["mcp_inflight"])
-    except (KeyError, TypeError, ValueError):
-        inflight = 0
-    if inflight >= MCP_MAX:
-        return False
-    stats["mcp_inflight"] = inflight + 1
-    return True
-
-
-def mcp_end() -> None:
-    try:
-        inflight = int(stats["mcp_inflight"])
-    except (KeyError, TypeError, ValueError):
-        inflight = 0
-    stats["mcp_inflight"] = max(0, inflight - 1)
-
-
-def mcp_tool_schema() -> dict:
-    return {
-        "name": "generate_image",
-        "description": (
-            f"Generate one high-quality image with FLUX 3 Image Klein Base ({NUM_INFERENCE_STEPS} steps). "
-            "Optionally pass 1–10 reference images (base64) for Gemini-style multi-reference "
-            "generation/editing. Refer to them in the prompt as <ref_image_0>, <ref_image_1>, … "
-            "First call after idle can take 20–60 s while the GPU wakes. "
-            f"Limit: max {WAKE_MAX} images per GPU wake-up."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "prompt": {
-                    "type": "string",
-                    "description": (
-                        "What to draw, 1 to 500 characters. When using references, describe the "
-                        "final image and mention <ref_image_0>, <ref_image_1>, … in order."
-                    ),
-                },
-                "style": {
-                    "type": "string",
-                    "enum": list(STYLES.keys()),
-                    "description": "Optional look",
-                },
-                "ratio": {
-                    "type": "string",
-                    "enum": list(SIZES.keys()),
-                    "description": "Frame shape",
-                },
-                "images": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": (
-                        "Optional list of 1–10 reference images as base64 (or data-URL) strings. "
-                        "Order matches <ref_image_0>, <ref_image_1>, … in the prompt."
-                    ),
-                    "maxItems": MAX_REF_IMAGES,
-                },
-            },
-            "required": ["prompt"],
-        },
-    }
-
-
-def generate_for_mcp(arguments: dict) -> dict:
-    prompt = normalize_prompt(str(arguments.get("prompt", "")))
-    style = str(arguments.get("style") or "none")
-    ratio = str(arguments.get("ratio") or "1:1")
-    raw_images = arguments.get("images")
-    if not prompt or len(prompt) > 500:
-        return {
-            "content": [{"type": "text", "text": "Prompt must be 1 to 500 characters."}],
-            "isError": True,
-        }
-    if style not in STYLES or ratio not in SIZES:
-        return {
-            "content": [{"type": "text", "text": "Style or ratio is not supported."}],
-            "isError": True,
-        }
-
-    suffix = STYLES[style]
-    final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
-    width, height = SIZES[ratio]
-    ref_b64 = None
-    if isinstance(raw_images, list) and raw_images:
-        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
-
-    if not mcp_begin():
-        return {
-            "content": [{"type": "text", "text": "The model is busy. Try again in a moment."}],
-            "isError": True,
-        }
-    try:
-        png = Flux3Klein().render.remote(final_prompt, width, height, ref_b64)
-    except Exception as exc:
-        msg = str(exc)
-        if "WAKE_LIMIT" in msg:
-            return {
-                "content": [{
-                    "type": "text",
-                    "text": (
-                        f"This GPU wake-up already drew {WAKE_MAX} pictures. "
-                        "Wait ~10 s for the GPU to recycle, then try again."
-                    ),
-                }],
-                "isError": True,
-            }
-        detail = str(exc).replace("\n", " ")[:180]
-        return {
-            "content": [{"type": "text", "text": f"Generation failed ({type(exc).__name__}: {detail})."}],
-            "isError": True,
-        }
-    finally:
-        mcp_end()
-
-    n_ref = len(ref_b64) if ref_b64 else 0
-    note = f" with {n_ref} reference(s)" if n_ref else ""
-    return {
-        "content": [
-            {"type": "text", "text": f"Generated a {width}x{height} image ({style}){note}."},
-            {
-                "type": "image",
-                "data": base64.b64encode(png).decode("ascii"),
-                "mimeType": "image/png",
-            },
-        ],
-        "isError": False,
-    }
-
-
-def mcp_rpc(body: dict):
-    if not isinstance(body, dict) or not isinstance(body.get("method"), str):
-        return 400, {
-            "jsonrpc": "2.0",
-            "id": None,
-            "error": {"code": -32600, "message": "Invalid request"},
-        }
-    method = body["method"]
-    params = body.get("params") if isinstance(body.get("params"), dict) else {}
-    has_id = "id" in body and body["id"] is not None
-    req_id = body.get("id")
-    if method.startswith("notifications/"):
-        return 202, None
-    if not has_id:
-        return 400, {
-            "jsonrpc": "2.0",
-            "id": None,
-            "error": {"code": -32600, "message": "Invalid request"},
-        }
-    if method == "initialize":
-        requested = params.get("protocolVersion")
-        version = requested if requested in SUPPORTED_MCP else "2025-03-26"
-        return 200, {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "result": {
-                "protocolVersion": version,
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.3"},
-            },
-        }
-    if method == "ping":
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}
-    if method == "tools/list":
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": [mcp_tool_schema()]}}
-    if method == "tools/call":
-        if params.get("name") != "generate_image" or not isinstance(params.get("arguments") or {}, dict):
-            return 200, {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32602, "message": "Unknown tool"},
-            }
-        arguments = params.get("arguments") or {}
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": generate_for_mcp(arguments)}
-    if method == "resources/list":
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"resources": []}}
-    if method == "prompts/list":
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": []}}
-    if method == "logging/setLevel":
-        return 200, {"jsonrpc": "2.0", "id": req_id, "result": {}}
-    return 200, {
-        "jsonrpc": "2.0",
-        "id": req_id,
-        "error": {"code": -32601, "message": "Method not found: " + method},
-    }
 
 
 @app.function(
@@ -381,8 +184,8 @@ def cache_weights() -> str:
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    scaledown_window=30,          # slightly longer so snapshot stays warm longer
-    min_containers=0,             # no permanent warm GPU (as requested)
+    scaledown_window=30,
+    min_containers=0,
     buffer_containers=0,
     max_containers=1,
     enable_memory_snapshot=True,
@@ -398,7 +201,6 @@ class Flux3Klein:
         import torch
         from diffusers import ModularPipeline
 
-        # Aggressive CUDA settings for faster restore + inference
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
         torch.backends.cudnn.benchmark = True
@@ -429,13 +231,10 @@ class Flux3Klein:
         self.pipe = pipe
         self.images_this_wake = 0
 
-        # Real forward pass so the GPU snapshot captures the full CUDA state.
-        # This is the most important part for fast cold starts.
         print("[load] running warmup forward pass for snapshot...")
         self._png("warmup", 1024, 1024)
         print("[load] snapshot ready")
 
-        # Force a clean CUDA state before the snapshot is taken
         torch.cuda.synchronize()
         torch.cuda.empty_cache()
 
@@ -486,7 +285,6 @@ class Flux3Klein:
             else:
                 picture = out
 
-        # Light photographic grain (CPU) — reduces plastic/VAE-smooth look
         if prompt != "warmup":
             try:
                 import numpy as np
@@ -543,95 +341,78 @@ class Flux3Klein:
         return self._png(prompt, width, height, ref_b64)
 
 
-@app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=4)
+# ------------------------------------------------------------------
+# Job-based API that the Vercel frontend expects
+# ------------------------------------------------------------------
+
+@app.function(image=image, cpu=0.25, memory=512, scaledown_window=5, max_containers=8)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
-    from fastapi import FastAPI, Request, Response
     from fastapi.responses import JSONResponse
 
-    web = FastAPI()
-    cors = {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Mcp-Session-Id, MCP-Protocol-Version",
-        "Cache-Control": "no-store",
-    }
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid body"}, status_code=400)
 
-    def reply(status: int, payload, accept: str):
-        if status == 202 or payload is None:
-            return Response(status_code=202, headers=cors)
-        wants_sse = "text/event-stream" in accept and "application/json" not in accept
-        if wants_sse:
-            data = json.dumps(payload, separators=(",", ":"))
-            return Response(
-                content=f"event: message\ndata: {data}\n\n",
-                media_type="text/event-stream",
-                headers=cors,
-            )
-        return JSONResponse(payload, status_code=status, headers=cors)
+    prompt = normalize_prompt(str(body.get("prompt", "")))
+    style = str(body.get("style") or "none")
+    ratio = str(body.get("ratio") or "1:1")
+    raw_images = body.get("images")
 
-    @web.options("/{rest:path}")
-    async def options(rest: str = ""):
-        return Response(
-            status_code=204,
-            headers={
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
-                "Access-Control-Allow-Headers": (
-                    "Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization"
-                ),
-                "Access-Control-Max-Age": "600",
-            },
-        )
+    if not prompt or len(prompt) > 500:
+        return JSONResponse({"error": "Prompt must be 1 to 500 characters"}, status_code=400)
+    if style not in STYLES or ratio not in SIZES:
+        return JSONResponse({"error": "Style or ratio is not supported"}, status_code=400)
 
-    @web.get("/")
-    async def health():
-        return {
-            "ok": True,
-            "mcp": "/mcp",
-            "tool": "generate_image",
-            "model": "FLUX 3 Image Klein Base",
-            "steps": NUM_INFERENCE_STEPS,
-            "features": ["text-to-image", "multi-reference (up to 10 images)", "film-grain"],
-            "limits": {"wake_max": WAKE_MAX, "max_ref_images": MAX_REF_IMAGES},
-        }
+    if pending_count() >= MAX_PENDING:
+        return JSONResponse({"error": "Too many pending jobs. Try again shortly."}, status_code=429)
 
-    @web.get("/mcp")
-    async def mcp_get():
-        return Response(
-            status_code=405,
-            headers={"Allow": "POST, DELETE, OPTIONS", "Access-Control-Allow-Origin": "*"},
-        )
+    suffix = STYLES[style]
+    final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
+    width, height = SIZES[ratio]
 
-    @web.delete("/mcp")
-    async def mcp_delete():
-        return Response(status_code=200, headers={"Access-Control-Allow-Origin": "*"})
+    ref_b64 = None
+    if isinstance(raw_images, list) and raw_images:
+        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
 
-    async def handle(request: Request):
-        accept = request.headers.get("accept", "")
-        raw = await request.body()
-        try:
-            body = json.loads(raw.decode("utf-8") if raw else "")
-        except Exception:
-            return reply(
-                400,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
-                accept,
-            )
-        if isinstance(body, list):
-            return reply(
-                400,
-                {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Batch not supported"}},
-                accept,
-            )
-        status, payload = mcp_rpc(body)
-        return reply(status, payload, accept)
+    job_id = str(uuid.uuid4())
+    stats["pending"] = pending_count() + 1
 
-    @web.post("/mcp")
-    async def mcp_post(request: Request):
-        return await handle(request)
+    # Fire-and-forget generation
+    Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64)
 
-    @web.post("/")
-    async def root_post(request: Request):
-        return await handle(request)
+    return JSONResponse({"job_id": job_id})
 
-    return web
+
+@app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=8)
+@modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
+def result(job_id: str = ""):
+    from fastapi.responses import JSONResponse, Response
+
+    if not job_id or len(job_id) < 8:
+        return JSONResponse({"error": "Bad job id"}, status_code=400)
+
+    try:
+        entry = store[job_id]
+    except KeyError:
+        # Still processing
+        return Response(status_code=204)
+
+    if not entry.get("ok"):
+        return JSONResponse({"error": "Generation failed"}, status_code=500)
+
+    png_b64 = entry.get("png")
+    if not png_b64:
+        return JSONResponse({"error": "No image data"}, status_code=500)
+
+    try:
+        png_bytes = base64.b64decode(png_b64)
+    except Exception:
+        return JSONResponse({"error": "Corrupt image data"}, status_code=500)
+
+    # Clean up after successful read
+    try:
+        del store[job_id]
+    except Exception:
+        pass
+
+    return Response(content=png_bytes, media_type="image/png")

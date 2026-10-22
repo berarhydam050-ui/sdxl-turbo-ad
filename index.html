@@ -130,12 +130,10 @@
       <h1>Stillframe</h1>
       <div class="credits">⚡ <strong id="credits">—</strong></div>
     </div>
-
     <div class="tabs">
       <button class="tab on" data-view="create" type="button">Create</button>
       <button class="tab" data-view="gallery" type="button">Gallery</button>
     </div>
-
     <div class="view on" id="create">
       <div class="gate" id="gate" hidden>
         <strong>Telegram did not send your account.</strong>
@@ -148,7 +146,6 @@
         <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
       </div>
       <textarea id="prompt" maxlength="500" placeholder="Describe the image in detail. Longer prompts look better on FLUX 3 Klein. With refs: mention <ref_image_0>, <ref_image_1>…"></textarea>
-
       <div class="refs">
         <div class="label">Reference images (optional · Gemini-style · up to 10)</div>
         <div class="refs-bar">
@@ -159,7 +156,6 @@
         <div class="refs-thumbs" id="ref-thumbs"></div>
         <p class="hint" style="text-align:left;margin-top:4px">In the prompt use <ref_image_0>, <ref_image_1>… in the same order</p>
       </div>
-
       <div class="label">Style</div>
       <div class="row" id="styles">
         <button type="button" class="chip on" data-style="none">None</button>
@@ -170,15 +166,13 @@
         <button type="button" class="chip" data-style="fantasy">Fantasy</button>
         <button type="button" class="chip" data-style="cinematic">Cinematic</button>
       </div>
-
       <div class="label">Ratio</div>
       <div class="row" id="ratios">
         <button type="button" class="chip on" data-ratio="1:1">1:1</button>
         <button type="button" class="chip" data-ratio="9:16">9:16</button>
         <button type="button" class="chip" data-ratio="16:9">16:9</button>
       </div>
-
-      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps</p>
+      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 24 steps · fast</p>
       <button class="btn" id="btn-generate" type="button">Generate Image</button>
       <div class="packs" id="packs" hidden>
         <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
@@ -194,15 +188,12 @@
         <button class="btn" id="btn-download" type="button">Download & Save to Gallery</button>
       </div>
     </div>
-
     <div class="view" id="gallery">
       <div class="gallery-grid" id="grid"></div>
       <div class="empty" id="empty">No downloaded images yet<br><span style="font-size:13px">Generate and download to save them here</span></div>
     </div>
   </div>
-
   <div class="toast" id="toast"></div>
-
   <script>
   (function () {
     var currentImageUrl = "";
@@ -210,7 +201,6 @@
     var selectedStyle = "none";
     var selectedRatio = "1:1";
     var refImages = [];
-
     function renderRefs() {
       var thumbs = document.getElementById("ref-thumbs");
       var clearBtn = document.getElementById("ref-clear");
@@ -225,31 +215,20 @@
         rm.type = "button";
         rm.className = "rm";
         rm.textContent = "×";
-        rm.onclick = function () {
-          refImages.splice(i, 1);
-          renderRefs();
-        };
+        rm.onclick = function () { refImages.splice(i, 1); renderRefs(); };
         wrap.appendChild(img);
         wrap.appendChild(rm);
         thumbs.appendChild(wrap);
       });
       clearBtn.hidden = refImages.length === 0;
     }
-
-    document.getElementById("ref-clear").onclick = function () {
-      refImages = [];
-      renderRefs();
-    };
-
+    document.getElementById("ref-clear").onclick = function () { refImages = []; renderRefs(); };
     document.getElementById("ref-input").onchange = function (e) {
       var files = Array.prototype.slice.call(e.target.files || []);
       e.target.value = "";
       if (!files.length) return;
       var room = 10 - refImages.length;
-      if (room <= 0) {
-        toast("Max 10 reference images");
-        return;
-      }
+      if (room <= 0) { toast("Max 10 reference images"); return; }
       files.slice(0, room).forEach(function (file) {
         if (!file.type || file.type.indexOf("image/") !== 0) return;
         var reader = new FileReader();
@@ -261,36 +240,25 @@
             var w = img.width, h = img.height;
             if (w > maxSide || h > maxSide) {
               var scale = maxSide / Math.max(w, h);
-              w = Math.round(w * scale);
-              h = Math.round(h * scale);
+              w = Math.round(w * scale); h = Math.round(h * scale);
               var canvas = document.createElement("canvas");
-              canvas.width = w;
-              canvas.height = h;
-              var ctx = canvas.getContext("2d");
-              ctx.drawImage(img, 0, 0, w, h);
+              canvas.width = w; canvas.height = h;
+              canvas.getContext("2d").drawImage(img, 0, 0, w, h);
               dataUrl = canvas.toDataURL("image/jpeg", 0.88);
             }
-            if (refImages.length < 10) {
-              refImages.push(dataUrl);
-              renderRefs();
-            }
+            if (refImages.length < 10) { refImages.push(dataUrl); renderRefs(); }
           };
           img.src = dataUrl;
         };
         reader.readAsDataURL(file);
       });
     };
-
-    function tgApp() {
-      return window.Telegram && window.Telegram.WebApp;
-    }
-
+    function tgApp() { return window.Telegram && window.Telegram.WebApp; }
     function readLaunchData() {
       if (window.__sfCapture) return window.__sfCapture;
       var tg = tgApp();
       if (tg && typeof tg.initData === "string" && tg.initData.indexOf("hash=") !== -1) {
-        window.__sfCapture = tg.initData;
-        return tg.initData;
+        window.__sfCapture = tg.initData; return tg.initData;
       }
       function from(source) {
         if (!source) return "";
@@ -306,49 +274,35 @@
       if (found) window.__sfCapture = found;
       return found || "";
     }
-
-    function authHeaders(initData) {
-      return { "X-Telegram-Init-Data": initData };
-    }
-
+    function authHeaders(initData) { return { "X-Telegram-Init-Data": initData }; }
     function toast(msg) {
       var el = document.getElementById("toast");
-      el.textContent = msg;
-      el.classList.add("show");
+      el.textContent = msg; el.classList.add("show");
       setTimeout(function () { el.classList.remove("show"); }, 2500);
     }
-
     function setStatus(msg, kind) {
       var el = document.getElementById("status");
-      el.textContent = msg || "";
-      el.className = kind || "";
+      el.textContent = msg || ""; el.className = kind || "";
     }
-
     function showCredits(n) {
       document.getElementById("credits").textContent = (n !== undefined && n !== null) ? n : "—";
     }
-
     function showGate(on) {
       document.getElementById("gate").hidden = !on;
       document.getElementById("packs").hidden = on;
     }
-
     document.querySelectorAll("#styles .chip").forEach(function (chip) {
       chip.onclick = function () {
         document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); });
-        chip.classList.add("on");
-        selectedStyle = chip.dataset.style;
+        chip.classList.add("on"); selectedStyle = chip.dataset.style;
       };
     });
-
     document.querySelectorAll("#ratios .chip").forEach(function (chip) {
       chip.onclick = function () {
         document.querySelectorAll("#ratios .chip").forEach(function (c) { c.classList.remove("on"); });
-        chip.classList.add("on");
-        selectedRatio = chip.dataset.ratio;
+        chip.classList.add("on"); selectedRatio = chip.dataset.ratio;
       };
     });
-
     document.querySelectorAll(".tab").forEach(function (tab) {
       tab.onclick = function () {
         document.querySelectorAll(".tab").forEach(function (t) { t.classList.remove("on"); });
@@ -358,79 +312,50 @@
         if (tab.dataset.view === "gallery") loadGallery();
       };
     });
-
     function loadCredits() {
       var initData = readLaunchData();
-      if (!initData) {
-        showCredits("—");
-        showGate(true);
-        return;
-      }
+      if (!initData) { showCredits("—"); showGate(true); return; }
       showGate(false);
-      var q = "/api/credits?init_data=" + encodeURIComponent(initData);
-      fetch(q, { headers: authHeaders(initData) })
+      fetch("/api/credits?init_data=" + encodeURIComponent(initData), { headers: authHeaders(initData) })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (res) {
           if (res.d && res.d.balance !== undefined) showCredits(res.d.balance);
           else if (!res.ok) setStatus(res.d.error || "Could not load credits", "err");
-        })
-        .catch(function () {});
+        }).catch(function () {});
     }
-
     function missingLoginMessage() {
       showGate(true);
       setStatus("Use the menu button in @RhydamBeraBot, not a chat link.", "err");
     }
-
     document.getElementById("btn-generate").onclick = async function () {
       var prompt = document.getElementById("prompt").value.trim();
-      if (!prompt) {
-        setStatus("Please enter a prompt", "err");
-        return;
-      }
+      if (!prompt) { setStatus("Please enter a prompt", "err"); return; }
       var initData = readLaunchData();
-      if (!initData) {
-        missingLoginMessage();
-        return;
-      }
-
+      if (!initData) { missingLoginMessage(); return; }
       var btn = document.getElementById("btn-generate");
       btn.disabled = true;
       setStatus("Waking FLUX 3 Klein…");
       document.getElementById("after-actions").hidden = true;
       document.getElementById("ph").hidden = false;
       document.getElementById("result").hidden = true;
-
       try {
         var res = await fetch("/api/generate", {
           method: "POST",
           headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
           body: JSON.stringify({
-            prompt: prompt,
-            style: selectedStyle,
-            ratio: selectedRatio,
-            images: refImages.length ? refImages : undefined,
-            init_data: initData
+            prompt: prompt, style: selectedStyle, ratio: selectedRatio,
+            images: refImages.length ? refImages : undefined, init_data: initData
           })
         });
         var data = await res.json();
-
         if (!res.ok) {
           setStatus(data.error || "Generation failed", "err");
           if (data.balance !== undefined) showCredits(data.balance);
-          btn.disabled = false;
-          return;
+          btn.disabled = false; return;
         }
-
         if (data.balance !== undefined) showCredits(data.balance);
-
         var jobId = data.job_id;
-        if (!jobId) {
-          setStatus("Could not start the drawing", "err");
-          btn.disabled = false;
-          return;
-        }
-
+        if (!jobId) { setStatus("Could not start the drawing", "err"); btn.disabled = false; return; }
         var imageUrl = "";
         var started = Date.now();
         while (Date.now() - started < 360000) {
@@ -439,77 +364,38 @@
             "/api/result?job_id=" + encodeURIComponent(jobId) + "&init_data=" + encodeURIComponent(initData),
             { headers: authHeaders(initData) }
           );
-          if (poll.status === 204) {
-            await new Promise(function (resolve) { setTimeout(resolve, 2000); });
-            continue;
-          }
+          if (poll.status === 204) { await new Promise(function (r) { setTimeout(r, 2000); }); continue; }
           var polled = await poll.json().catch(function () { return {}; });
           if (polled.balance !== undefined) showCredits(polled.balance);
-          if (!poll.ok) {
-            setStatus(polled.error || "Generation failed", "err");
-            btn.disabled = false;
-            return;
-          }
+          if (!poll.ok) { setStatus(polled.error || "Generation failed", "err"); btn.disabled = false; return; }
           imageUrl = polled.url || "";
-          if (!imageUrl) {
-            setStatus("The picture was made but could not be saved", "err");
-            btn.disabled = false;
-            return;
-          }
+          if (!imageUrl) { setStatus("The picture was made but could not be saved", "err"); btn.disabled = false; return; }
           break;
         }
-
-        if (!imageUrl) {
-          setStatus("Still drawing. Wait a moment and try Generate again.", "err");
-          btn.disabled = false;
-          return;
-        }
-
-        currentImageUrl = imageUrl;
-        currentPrompt = prompt;
-
+        if (!imageUrl) { setStatus("Still drawing. Wait a moment and try Generate again.", "err"); btn.disabled = false; return; }
+        currentImageUrl = imageUrl; currentPrompt = prompt;
         var img = document.getElementById("result");
-        img.src = imageUrl;
-        img.hidden = false;
+        img.src = imageUrl; img.hidden = false;
         document.getElementById("ph").hidden = true;
         document.getElementById("after-actions").hidden = false;
         setStatus("Done. Download to keep it in your gallery.", "ok");
-
         if (data.balance !== undefined) showCredits(data.balance);
-      } catch (e) {
-        setStatus("Network error. Try again.", "err");
-      }
+      } catch (e) { setStatus("Network error. Try again.", "err"); }
       btn.disabled = false;
     };
-
     function saveLocal(url, name) {
-      var a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.target = "_blank";
-      a.rel = "noopener";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      var a = document.createElement("a"); a.href = url; a.download = name; a.target = "_blank"; a.rel = "noopener";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
     }
-
     document.getElementById("btn-download").onclick = async function () {
       if (!currentImageUrl) return;
       var initData = readLaunchData();
       var name = "stillframe-" + Date.now() + ".jpg";
       var tg = tgApp();
       if (tg && typeof tg.downloadFile === "function") {
-        try { tg.downloadFile({ url: currentImageUrl, file_name: name }); }
-        catch (e) { saveLocal(currentImageUrl, name); }
-      } else {
-        saveLocal(currentImageUrl, name);
-      }
-
-      if (!initData) {
-        toast("Downloaded, but gallery needs the bot menu");
-        return;
-      }
-
+        try { tg.downloadFile({ url: currentImageUrl, file_name: name }); } catch (e) { saveLocal(currentImageUrl, name); }
+      } else { saveLocal(currentImageUrl, name); }
+      if (!initData) { toast("Downloaded, but gallery needs the bot menu"); return; }
       try {
         var res = await fetch("/api/gallery", {
           method: "POST",
@@ -517,13 +403,9 @@
           body: JSON.stringify({ url: currentImageUrl, prompt: currentPrompt, init_data: initData })
         });
         var data = await res.json();
-        if (res.ok) toast("Saved to Gallery");
-        else toast(data.error || "Could not save");
-      } catch (e) {
-        toast("Downloaded, but could not sync gallery");
-      }
+        if (res.ok) toast("Saved to Gallery"); else toast(data.error || "Could not save");
+      } catch (e) { toast("Downloaded, but could not sync gallery"); }
     };
-
     document.querySelectorAll("[data-pack]").forEach(function (btn) {
       btn.onclick = async function () {
         var initData = readLaunchData();
@@ -536,11 +418,7 @@
             body: JSON.stringify({ pack_id: btn.dataset.pack, init_data: initData })
           });
           var data = await res.json();
-          if (!res.ok || !data.invoice_url) {
-            toast(data.error || "Could not start Stars payment");
-            btn.disabled = false;
-            return;
-          }
+          if (!res.ok || !data.invoice_url) { toast(data.error || "Could not start Stars payment"); btn.disabled = false; return; }
           var tg = tgApp();
           function finish(status) {
             if (status === "paid") {
@@ -548,38 +426,23 @@
                 method: "POST",
                 headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
                 body: JSON.stringify({ init_data: initData })
-              }).then(function () { loadCredits(); toast("Credits added"); })
-                .catch(function () { loadCredits(); });
+              }).then(function () { loadCredits(); toast("Credits added"); }).catch(function () { loadCredits(); });
             }
             btn.disabled = false;
           }
-          if (tg && typeof tg.openInvoice === "function") {
-            tg.openInvoice(data.invoice_url, finish);
-          } else {
-            window.open(data.invoice_url, "_blank");
-            btn.disabled = false;
-          }
-        } catch (e) {
-          toast("Could not start payment");
-          btn.disabled = false;
-        }
+          if (tg && typeof tg.openInvoice === "function") tg.openInvoice(data.invoice_url, finish);
+          else { window.open(data.invoice_url, "_blank"); btn.disabled = false; }
+        } catch (e) { toast("Could not start payment"); btn.disabled = false; }
       };
     });
-
     async function loadGallery() {
       var initData = readLaunchData();
       var grid = document.getElementById("grid");
       var empty = document.getElementById("empty");
       grid.innerHTML = "";
-      if (!initData) {
-        empty.style.display = "block";
-        empty.innerHTML = "Open from the bot menu to see gallery";
-        return;
-      }
+      if (!initData) { empty.style.display = "block"; empty.innerHTML = "Open from the bot menu to see gallery"; return; }
       try {
-        var res = await fetch("/api/gallery?init_data=" + encodeURIComponent(initData), {
-          headers: authHeaders(initData)
-        });
+        var res = await fetch("/api/gallery?init_data=" + encodeURIComponent(initData), { headers: authHeaders(initData) });
         var data = await res.json();
         var items = (data && (data.images || data.items)) || [];
         if (!items.length) {
@@ -589,70 +452,36 @@
         }
         empty.style.display = "none";
         items.forEach(function (item) {
-          var card = document.createElement("div");
-          card.className = "g-card";
-          var img = document.createElement("img");
-          img.src = item.url;
-          img.alt = "";
-          var meta = document.createElement("div");
-          meta.className = "g-meta";
-          meta.textContent = (item.prompt || "").slice(0, 40);
-          var actions = document.createElement("div");
-          actions.className = "g-actions";
-          var dl = document.createElement("button");
-          dl.type = "button";
-          dl.textContent = "Download";
-          dl.onclick = function () {
-            var a = document.createElement("a");
-            a.href = item.url;
-            a.download = "stillframe.jpg";
-            a.target = "_blank";
-            a.click();
-          };
-          var del = document.createElement("button");
-          del.type = "button";
-          del.className = "del";
-          del.textContent = "Delete";
+          var card = document.createElement("div"); card.className = "g-card";
+          var img = document.createElement("img"); img.src = item.url; img.alt = "";
+          var meta = document.createElement("div"); meta.className = "g-meta"; meta.textContent = (item.prompt || "").slice(0, 40);
+          var actions = document.createElement("div"); actions.className = "g-actions";
+          var dl = document.createElement("button"); dl.type = "button"; dl.textContent = "Download";
+          dl.onclick = function () { var a = document.createElement("a"); a.href = item.url; a.download = "stillframe.jpg"; a.target = "_blank"; a.click(); };
+          var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
           del.onclick = function () {
             if (!confirm("Delete this image?")) return;
             fetch("/api/gallery", {
               method: "DELETE",
               headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
               body: JSON.stringify({ id: item.id, init_data: initData })
-            }).then(function (r) {
-              if (r.ok) loadGallery();
-              else toast("Could not delete");
-            }).catch(function () { toast("Could not delete"); });
+            }).then(function (r) { if (r.ok) loadGallery(); else toast("Could not delete"); }).catch(function () { toast("Could not delete"); });
           };
-          actions.appendChild(dl);
-          actions.appendChild(del);
-          card.appendChild(img);
-          card.appendChild(meta);
-          card.appendChild(actions);
+          actions.appendChild(dl); actions.appendChild(del);
+          card.appendChild(img); card.appendChild(meta); card.appendChild(actions);
           grid.appendChild(card);
         });
-      } catch (e) {
-        empty.style.display = "block";
-        empty.textContent = "Could not load gallery";
-      }
+      } catch (e) { empty.style.display = "block"; empty.textContent = "Could not load gallery"; }
     }
-
     function boot() {
       var tg = tgApp();
-      if (tg) {
-        try { tg.ready(); tg.expand(); } catch (e) {}
-      }
+      if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
       loadCredits();
     }
-
     var tries = 0;
     var timer = setInterval(function () {
-      tries++;
-      boot();
-      if (readLaunchData() || tries >= 12) {
-        clearInterval(timer);
-        if (!readLaunchData()) showGate(true);
-      }
+      tries++; boot();
+      if (readLaunchData() || tries >= 12) { clearInterval(timer); if (!readLaunchData()) showGate(true); }
     }, 200);
     boot();
   })();

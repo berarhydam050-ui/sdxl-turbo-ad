@@ -25,7 +25,15 @@ module.exports = async function handler(req, res) {
   const proxySecret = process.env.MODAL_TOKEN_SECRET;
 
   if (!endpoint || !proxyKey || !proxySecret || !credits.configured()) {
-    sendJson(res, 500, { error: "Server is missing configuration" });
+    sendJson(res, 500, {
+      error: "Server is missing configuration",
+      missing: {
+        endpoint: !endpoint,
+        proxyKey: !proxyKey,
+        proxySecret: !proxySecret,
+        credits: !credits.configured()
+      }
+    });
     return;
   }
 
@@ -62,7 +70,7 @@ module.exports = async function handler(req, res) {
       sendJson(res, 402, { error: "Not enough credits." });
       return;
     }
-    sendJson(res, 502, { error: "Could not check credits" });
+    sendJson(res, 502, { error: "Could not check credits", detail: String(error.message || error).slice(0, 200) });
     return;
   }
 
@@ -80,20 +88,31 @@ module.exports = async function handler(req, res) {
       },
       body: JSON.stringify(payloadBody),
       // 50-step Base needs ~45-50s pure generation + possible cold start.
-      // 45s was too short and caused "Generation failed".
       signal: AbortSignal.timeout(120000)
     });
   } catch (error) {
     await credits.refund(user.id).catch(() => {});
-    sendJson(res, 502, { error: "Could not join the line" });
+    const msg = String(error && error.message ? error.message : error).slice(0, 200);
+    sendJson(res, 502, { error: "Could not reach Modal", detail: msg });
     return;
   }
 
-  const payload = await upstream.json().catch(() => ({ error: "Generation failed" }));
+  let payload;
+  try {
+    payload = await upstream.json();
+  } catch (error) {
+    await credits.refund(user.id).catch(() => {});
+    sendJson(res, 502, { error: "Modal returned non-JSON", status: upstream.status });
+    return;
+  }
 
   if (!upstream.ok) {
     await credits.refund(user.id).catch(() => {});
-    sendJson(res, upstream.status || 502, { error: payload.error || payload.detail || "Generation failed" });
+    sendJson(res, upstream.status || 502, {
+      error: payload.error || payload.detail || "Generation failed",
+      status: upstream.status,
+      payload: payload
+    });
     return;
   }
 

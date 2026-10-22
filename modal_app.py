@@ -97,8 +97,6 @@ image = (
     .env({
         "HF_HUB_ENABLE_HF_TRANSFER": "1",
         "HF_XET_HIGH_PERFORMANCE": "1",
-        "TORCHINDUCTOR_CACHE_DIR": "/tmp/torchinductor",
-        "TORCHINDUCTOR_FX_GRAPH_CACHE": "1",
     })
 )
 
@@ -305,7 +303,7 @@ def mcp_rpc(body: dict):
             "result": {
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.2"},
+                "serverInfo": {"name": "sdxl-turbo", "version": "2.3.3"},
             },
         }
     if method == "ping":
@@ -428,43 +426,11 @@ class Flux3Klein:
         )
         pipe.to("cuda")
 
-        # ------------------------------------------------------------------
-        # Aggressive: compile the heaviest component (transformer) so that
-        # after snapshot restore the first real generation is already fast.
-        # ------------------------------------------------------------------
-        try:
-            # Different ModularPipeline versions expose the transformer differently
-            transformer = None
-            if hasattr(pipe, "transformer"):
-                transformer = pipe.transformer
-            elif hasattr(pipe, "components") and "transformer" in pipe.components:
-                transformer = pipe.components["transformer"]
-            elif hasattr(pipe, "blocks") and hasattr(pipe.blocks, "transformer"):
-                transformer = pipe.blocks.transformer
-
-            if transformer is not None:
-                print("[load] torch.compile on transformer (reduce-overhead)")
-                compiled = torch.compile(
-                    transformer,
-                    mode="reduce-overhead",
-                    fullgraph=False,
-                )
-                if hasattr(pipe, "transformer"):
-                    pipe.transformer = compiled
-                elif hasattr(pipe, "components") and "transformer" in pipe.components:
-                    pipe.components["transformer"] = compiled
-                print("[load] transformer compiled successfully")
-            else:
-                print("[load] could not locate transformer for compile – skipping")
-        except Exception as e:
-            print(f"[load] torch.compile skipped: {e}")
-
         self.pipe = pipe
         self.images_this_wake = 0
 
-        # Real forward pass so the GPU snapshot captures the full CUDA state
-        # (including compiled kernels). This is the most important part for
-        # fast cold starts.
+        # Real forward pass so the GPU snapshot captures the full CUDA state.
+        # This is the most important part for fast cold starts.
         print("[load] running warmup forward pass for snapshot...")
         self._png("warmup", 1024, 1024)
         print("[load] snapshot ready")

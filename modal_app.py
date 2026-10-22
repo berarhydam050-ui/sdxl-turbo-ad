@@ -184,7 +184,7 @@ def cache_weights() -> str:
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    scaledown_window=30,
+    scaledown_window=2,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,

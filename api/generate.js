@@ -16,9 +16,9 @@ function sendJson(res, status, payload) {
 async function logJobStart(jobId, telegramId) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey || !jobId) return;
+  if (!supabaseUrl || !serviceKey || !jobId) return { ok: false, reason: "missing config" };
   try {
-    await fetch(supabaseUrl + "/rest/v1/generation_costs", {
+    const res = await fetch(supabaseUrl + "/rest/v1/generation_costs", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -32,10 +32,15 @@ async function logJobStart(jobId, telegramId) {
         status: "pending",
         started_at: new Date().toISOString()
       }),
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(8000)
     });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      return { ok: false, status: res.status, detail: detail.slice(0, 300) };
+    }
+    return { ok: true };
   } catch (e) {
-    // cost logging is best-effort; never block generation
+    return { ok: false, reason: String(e && e.message ? e.message : e).slice(0, 200) };
   }
 }
 
@@ -140,9 +145,9 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // Best-effort cost tracking start
+  // MUST await — Vercel freezes the isolate after the response is sent
   if (payload && payload.job_id) {
-    logJobStart(payload.job_id, user.id);
+    await logJobStart(payload.job_id, user.id);
   }
 
   sendJson(res, 200, { ...payload, ...wallet });

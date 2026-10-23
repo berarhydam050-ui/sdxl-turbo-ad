@@ -13,6 +13,32 @@ function sendJson(res, status, payload) {
   res.status(status).send(JSON.stringify(payload));
 }
 
+async function logJobStart(jobId, telegramId) {
+  const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey || !jobId) return;
+  try {
+    await fetch(supabaseUrl + "/rest/v1/generation_costs", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: serviceKey,
+        Authorization: "Bearer " + serviceKey,
+        Prefer: "return=minimal"
+      },
+      body: JSON.stringify({
+        job_id: jobId,
+        telegram_id: telegramId,
+        status: "pending",
+        started_at: new Date().toISOString()
+      }),
+      signal: AbortSignal.timeout(5000)
+    });
+  } catch (e) {
+    // cost logging is best-effort; never block generation
+  }
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -48,7 +74,6 @@ module.exports = async function handler(req, res) {
   const style = STYLES.has(body.style) ? body.style : "none";
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
 
-  // Optional reference images (base64 or data-URL strings), max 10
   let images = null;
   if (Array.isArray(body.images) && body.images.length) {
     images = body.images
@@ -87,7 +112,6 @@ module.exports = async function handler(req, res) {
         "Modal-Secret": proxySecret
       },
       body: JSON.stringify(payloadBody),
-      // 50-step Base needs ~45-50s pure generation + possible cold start.
       signal: AbortSignal.timeout(120000)
     });
   } catch (error) {
@@ -114,6 +138,11 @@ module.exports = async function handler(req, res) {
       payload: payload
     });
     return;
+  }
+
+  // Best-effort cost tracking start
+  if (payload && payload.job_id) {
+    logJobStart(payload.job_id, user.id);
   }
 
   sendJson(res, 200, { ...payload, ...wallet });

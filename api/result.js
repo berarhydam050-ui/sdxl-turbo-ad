@@ -3,6 +3,11 @@
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
 
+// Modal A100 80GB list price
+const A100_USD_PER_SEC = 0.000694;
+// Heuristic: wall time above this is treated as cold start (wake + gen)
+const COLD_THRESHOLD_SEC = 55;
+
 function sendJson(res, status, payload) {
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
@@ -18,6 +23,60 @@ function jobIdFrom(req) {
     return new URLSearchParams(url.slice(q + 1)).get("job_id") || "";
   } catch (error) {
     return "";
+  }
+}
+
+async function finalizeCost(jobId, status) {
+  const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey || !jobId) return;
+
+  try {
+    // Read started_at
+    const getRes = await fetch(
+      supabaseUrl + "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId) + "&select=started_at,status&limit=1",
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: "Bearer " + serviceKey
+        },
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+    if (!getRes.ok) return;
+    const rows = await getRes.json();
+    if (!Array.isArray(rows) || !rows.length) return;
+    const row = rows[0];
+    if (row.status !== "pending") return;
+
+    const started = new Date(row.started_at).getTime();
+    const finished = Date.now();
+    const durationSec = Math.max(0.1, (finished - started) / 1000);
+    const estimatedUsd = Math.round(durationSec * A100_USD_PER_SEC * 1e6) / 1e6;
+    const coldStart = durationSec >= COLD_THRESHOLD_SEC;
+
+    await fetch(
+      supabaseUrl + "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId),
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: serviceKey,
+          Authorization: "Bearer " + serviceKey,
+          Prefer: "return=minimal"
+        },
+        body: JSON.stringify({
+          finished_at: new Date(finished).toISOString(),
+          duration_sec: Math.round(durationSec * 100) / 100,
+          estimated_usd: estimatedUsd,
+          cold_start: coldStart,
+          status: status
+        }),
+        signal: AbortSignal.timeout(5000)
+      }
+    );
+  } catch (e) {
+    // best-effort
   }
 }
 
@@ -76,6 +135,7 @@ module.exports = async function handler(req, res) {
       const wallet = await credits.refund(user.id);
       balance = wallet.balance;
     } catch (error) {}
+    finalizeCost(jobId, "failed");
     sendJson(res, 502, { error: "Generation failed", balance });
     return;
   }
@@ -106,6 +166,9 @@ module.exports = async function handler(req, res) {
     sendJson(res, 502, { error: "Could not store the image", detail: detail.slice(0, 200) });
     return;
   }
+
+  // Record real wall-clock cost for this image
+  finalizeCost(jobId, "done");
 
   sendJson(res, 200, {
     url: supabaseUrl + "/storage/v1/object/public/creations/" + path

@@ -43,7 +43,6 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    // Last 50 completed/failed jobs, newest first
     const listRes = await fetch(
       supabaseUrl +
         "/rest/v1/generation_costs?select=job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status&order=started_at.desc&limit=50",
@@ -62,7 +61,6 @@ module.exports = async function handler(req, res) {
     }
     const rows = await listRes.json();
 
-    // Summary: today + all-time from done rows
     const done = (rows || []).filter((r) => r.status === "done" && r.estimated_usd != null);
     const now = new Date();
     const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
@@ -70,14 +68,10 @@ module.exports = async function handler(req, res) {
     let todayUsd = 0;
     let todayCount = 0;
     let todayCold = 0;
-    let allUsd = 0;
-    let allCount = 0;
     let allCold = 0;
 
     for (const r of done) {
       const usd = Number(r.estimated_usd) || 0;
-      allUsd += usd;
-      allCount += 1;
       if (r.cold_start) allCold += 1;
       const t = r.finished_at ? new Date(r.finished_at) : new Date(r.started_at);
       if (t >= todayStart) {
@@ -87,9 +81,8 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // Also pull a wider all-time sum if we only have 50 rows
-    let totalUsd = allUsd;
-    let totalCount = allCount;
+    let totalUsd = 0;
+    let totalCount = 0;
     try {
       const aggRes = await fetch(
         supabaseUrl +
@@ -97,8 +90,7 @@ module.exports = async function handler(req, res) {
         {
           headers: {
             apikey: serviceKey,
-            Authorization: "Bearer " + serviceKey,
-            Prefer: "count=exact"
+            Authorization: "Bearer " + serviceKey
           },
           signal: AbortSignal.timeout(8000)
         }
@@ -106,23 +98,23 @@ module.exports = async function handler(req, res) {
       if (aggRes.ok) {
         const allDone = await aggRes.json();
         if (Array.isArray(allDone)) {
-          totalUsd = 0;
-          totalCount = 0;
-          let cold = 0;
+          allCold = 0;
           for (const r of allDone) {
             totalUsd += Number(r.estimated_usd) || 0;
             totalCount += 1;
-            if (r.cold_start) cold += 1;
+            if (r.cold_start) allCold += 1;
           }
-          allCold = cold;
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      totalUsd = done.reduce(function (s, r) { return s + (Number(r.estimated_usd) || 0); }, 0);
+      totalCount = done.length;
+    }
 
     sendJson(res, 200, {
       owner: true,
-      rate_usd_per_sec: 0.000694,
-      rate_note: "Modal A100 80GB list price",
+      rate_usd_per_sec: 0.000583,
+      rate_note: "Modal A100 40GB (matches Usage page)",
       today: {
         images: todayCount,
         usd: Math.round(todayUsd * 1e6) / 1e6,

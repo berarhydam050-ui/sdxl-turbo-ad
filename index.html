@@ -149,18 +149,15 @@
         <button type="button" class="chip" data-ratio="16:9">16:9</button>
       </div>
       <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps</p>
-      <details class="cost-panel" id="cost-panel">
-        <summary>Cost breakdown (Modal A100)</summary>
-        <div class="cost-rows">
-          <div class="cost-row"><span>GPU rate</span><strong>$0.000694 / s · $2.50 / hr</strong></div>
-          <div class="cost-row"><span>Warm generation (~30 s)</span><strong class="cost-highlight">≈ $0.021</strong></div>
-          <div class="cost-row"><span>Cold start + gen (first after idle)</span><strong class="cost-highlight">≈ $0.04–0.08</strong></div>
-          <div class="cost-row"><span>Scaledown after idle</span><strong>2 s</strong></div>
-          <div class="cost-row"><span>Your credit price</span><strong>5 credits / image</strong></div>
+      <details class="cost-panel" id="cost-panel" hidden>
+        <summary>Your Modal costs (owner)</summary>
+        <div class="cost-rows" id="cost-summary">
+          <div class="cost-row"><span>Loading…</span><strong>—</strong></div>
         </div>
+        <div id="cost-recent" class="cost-note" style="margin-top:10px;max-height:180px;overflow:auto;font-size:11px;font-family:ui-monospace,monospace"></div>
         <p class="cost-note">
-          Each cold start pays for container wake + snapshot restore (or full load), not just the ~30 s of drawing.
-          Back-to-back images stay warm and stay cheap. Idle > ~2 s drops the container, so the next image pays startup again.
+          Wall-clock from job submit → image ready × $0.000694/s (A100 80GB).
+          Only you can see this. Other users never receive cost data.
         </p>
       </details>
       <button class="btn" id="btn-generate" type="button">Generate Image</button>
@@ -308,7 +305,7 @@
         currentImageUrl = imageUrl; currentPrompt = prompt;
         var img = document.getElementById("result"); img.src = imageUrl; img.hidden = false;
         document.getElementById("ph").hidden = true; document.getElementById("after-actions").hidden = false;
-        setStatus("Done. Download to keep it in your gallery.", "ok");
+        setStatus("Done. Download to keep it in your gallery.", "ok"); loadCosts();
       } catch (e) { setStatus("Network error. Try again.", "err"); }
       btn.disabled = false;
     };
@@ -333,46 +330,81 @@
         try {
           var res = await fetch("/api/create-invoice", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack_id: btn.dataset.pack, init_data: initData }) });
           var data = await res.json();
-          if (data.invoice_link) {
-            var tg = tgApp();
-            if (tg && tg.openInvoice) tg.openInvoice(data.invoice_link, function () { loadCredits(); });
-            else window.open(data.invoice_link, "_blank");
-          } else setStatus(data.error || "Could not create invoice", "err");
-        } catch (e) { setStatus("Network error", "err"); }
-        btn.disabled = false;
+          if (!res.ok || !data.invoice_url) { toast(data.error || "Could not start Stars payment"); btn.disabled = false; return; }
+          var tg = tgApp();
+          function finish(status) {
+            if (status === "paid") fetch("/api/confirm-payment", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ init_data: initData }) }).then(function () { loadCredits(); toast("Credits added"); }).catch(function () { loadCredits(); });
+            btn.disabled = false;
+          }
+          if (tg && typeof tg.openInvoice === "function") tg.openInvoice(data.invoice_url, finish);
+          else { window.open(data.invoice_url, "_blank"); btn.disabled = false; }
+        } catch (e) { toast("Could not start payment"); btn.disabled = false; }
       };
     });
-    function loadGallery() {
+    async function loadGallery() {
       var initData = readLaunchData(), grid = document.getElementById("grid"), empty = document.getElementById("empty");
       grid.innerHTML = "";
       if (!initData) { empty.style.display = "block"; empty.innerHTML = "Open from the bot menu to see gallery"; return; }
       try {
-        fetch("/api/gallery?init_data=" + encodeURIComponent(initData), { headers: authHeaders(initData) })
-          .then(function (r) { return r.json(); })
-          .then(function (data) {
-            var items = (data && (data.images || data.items)) || [];
-            if (!items.length) { empty.style.display = "block"; empty.innerHTML = "No downloaded images yet<br><span style=\"font-size:13px\">Generate and download to save them here</span>"; return; }
-            empty.style.display = "none";
-            items.forEach(function (item) {
-              var card = document.createElement("div"); card.className = "g-card";
-              var img = document.createElement("img"); img.src = item.url; img.alt = "";
-              var meta = document.createElement("div"); meta.className = "g-meta"; meta.textContent = (item.prompt || "").slice(0, 40);
-              var actions = document.createElement("div"); actions.className = "g-actions";
-              var dl = document.createElement("button"); dl.type = "button"; dl.textContent = "Download";
-              dl.onclick = function () { var a = document.createElement("a"); a.href = item.url; a.download = "stillframe.jpg"; a.target = "_blank"; a.click(); };
-              var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
-              del.onclick = function () {
-                if (!confirm("Delete this image?")) return;
-                fetch("/api/gallery", { method: "DELETE", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ id: item.id, init_data: initData }) })
-                  .then(function (r) { if (r.ok) loadGallery(); else toast("Could not delete"); }).catch(function () { toast("Could not delete"); });
-              };
-              actions.appendChild(dl); actions.appendChild(del);
-              card.appendChild(img); card.appendChild(meta); card.appendChild(actions); grid.appendChild(card);
-            });
-          }).catch(function () { empty.style.display = "block"; empty.textContent = "Could not load gallery"; });
+        var res = await fetch("/api/gallery?init_data=" + encodeURIComponent(initData), { headers: authHeaders(initData) });
+        var data = await res.json();
+        var items = (data && (data.images || data.items)) || [];
+        if (!items.length) { empty.style.display = "block"; empty.innerHTML = "No downloaded images yet<br><span style=\"font-size:13px\">Generate and download to save them here</span>"; return; }
+        empty.style.display = "none";
+        items.forEach(function (item) {
+          var card = document.createElement("div"); card.className = "g-card";
+          var img = document.createElement("img"); img.src = item.url; img.alt = "";
+          var meta = document.createElement("div"); meta.className = "g-meta"; meta.textContent = (item.prompt || "").slice(0, 40);
+          var actions = document.createElement("div"); actions.className = "g-actions";
+          var dl = document.createElement("button"); dl.type = "button"; dl.textContent = "Download";
+          dl.onclick = function () { var a = document.createElement("a"); a.href = item.url; a.download = "stillframe.jpg"; a.target = "_blank"; a.click(); };
+          var del = document.createElement("button"); del.type = "button"; del.className = "del"; del.textContent = "Delete";
+          del.onclick = function () {
+            if (!confirm("Delete this image?")) return;
+            fetch("/api/gallery", { method: "DELETE", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ id: item.id, init_data: initData }) })
+              .then(function (r) { if (r.ok) loadGallery(); else toast("Could not delete"); }).catch(function () { toast("Could not delete"); });
+          };
+          actions.appendChild(dl); actions.appendChild(del);
+          card.appendChild(img); card.appendChild(meta); card.appendChild(actions); grid.appendChild(card);
+        });
       } catch (e) { empty.style.display = "block"; empty.textContent = "Could not load gallery"; }
     }
-    function boot() { var tg = tgApp(); if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} } loadCredits(); }
+    function loadCosts() {
+      var panel = document.getElementById("cost-panel");
+      if (!panel) return;
+      var initData = readLaunchData();
+      if (!initData) { panel.hidden = true; return; }
+      fetch("/api/costs?init_data=" + encodeURIComponent(initData), { headers: authHeaders(initData) })
+        .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; }); })
+        .then(function (res) {
+          if (res.status === 403 || !res.ok || !res.d || !res.d.owner) {
+            panel.hidden = true;
+            return;
+          }
+          panel.hidden = false;
+          var s = res.d;
+          var sum = document.getElementById("cost-summary");
+          sum.innerHTML =
+            '<div class="cost-row"><span>Today</span><strong class="cost-highlight">' +
+            (s.today.images || 0) + ' imgs · $' + Number(s.today.usd || 0).toFixed(4) +
+            ' · ' + (s.today.cold_starts || 0) + ' cold</strong></div>' +
+            '<div class="cost-row"><span>All time</span><strong class="cost-highlight">' +
+            (s.all_time.images || 0) + ' imgs · $' + Number(s.all_time.usd || 0).toFixed(4) +
+            ' · ' + (s.all_time.cold_starts || 0) + ' cold</strong></div>' +
+            '<div class="cost-row"><span>Rate</span><strong>$' + (s.rate_usd_per_sec || 0.000694) + ' / s</strong></div>';
+          var recent = document.getElementById("cost-recent");
+          var lines = (s.recent || []).slice(0, 20).map(function (r) {
+            var usd = r.estimated_usd != null ? ('$' + Number(r.estimated_usd).toFixed(4)) : '—';
+            var dur = r.duration_sec != null ? (Number(r.duration_sec).toFixed(1) + 's') : '…';
+            var cold = r.cold_start ? ' COLD' : (r.status === 'done' ? ' warm' : '');
+            var uid = r.telegram_id != null ? String(r.telegram_id) : '?';
+            return uid + '  ' + dur + '  ' + usd + cold + '  ' + (r.status || '');
+          });
+          recent.textContent = lines.length ? lines.join('\n') : 'No jobs logged yet. Generate an image to start tracking.';
+        })
+        .catch(function () { panel.hidden = true; });
+    }
+    function boot() { var tg = tgApp(); if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} } loadCredits(); loadCosts(); }
     var tries = 0, timer = setInterval(function () { tries++; boot(); if (readLaunchData() || tries >= 12) { clearInterval(timer); if (!readLaunchData()) showGate(true); } }, 200);
     boot();
   })();

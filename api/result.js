@@ -3,8 +3,8 @@
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
 
-// Modal A100 80GB list price
-const A100_USD_PER_SEC = 0.000694;
+// Modal list price for A100 40GB (matches your Usage page: A100_40GB)
+const A100_USD_PER_SEC = 0.000583;
 // Heuristic: wall time above this is treated as cold start (wake + gen)
 const COLD_THRESHOLD_SEC = 55;
 
@@ -32,7 +32,6 @@ async function finalizeCost(jobId, status) {
   if (!supabaseUrl || !serviceKey || !jobId) return;
 
   try {
-    // Read started_at
     const getRes = await fetch(
       supabaseUrl + "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId) + "&select=started_at,status&limit=1",
       {
@@ -40,7 +39,7 @@ async function finalizeCost(jobId, status) {
           apikey: serviceKey,
           Authorization: "Bearer " + serviceKey
         },
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(8000)
       }
     );
     if (!getRes.ok) return;
@@ -72,7 +71,7 @@ async function finalizeCost(jobId, status) {
           cold_start: coldStart,
           status: status
         }),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(8000)
       }
     );
   } catch (e) {
@@ -135,7 +134,7 @@ module.exports = async function handler(req, res) {
       const wallet = await credits.refund(user.id);
       balance = wallet.balance;
     } catch (error) {}
-    finalizeCost(jobId, "failed");
+    await finalizeCost(jobId, "failed");
     sendJson(res, 502, { error: "Generation failed", balance });
     return;
   }
@@ -167,8 +166,8 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // Record real wall-clock cost for this image
-  finalizeCost(jobId, "done");
+  // MUST await so cost is written before the serverless function freezes
+  await finalizeCost(jobId, "done");
 
   sendJson(res, 200, {
     url: supabaseUrl + "/storage/v1/object/public/creations/" + path

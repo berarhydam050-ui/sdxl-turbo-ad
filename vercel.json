@@ -5,6 +5,7 @@
     "api/generate.js": { "maxDuration": 120 },
     "api/result.js": { "maxDuration": 120 },
     "api/credits.js": { "maxDuration": 15 },
+    "api/costs.js": { "maxDuration": 15 },
     "api/reward.js": { "maxDuration": 15 },
     "api/gallery.js": { "maxDuration": 15 },
     "api/create-invoice.js": { "maxDuration": 20 },

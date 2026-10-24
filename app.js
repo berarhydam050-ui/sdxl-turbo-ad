@@ -2,6 +2,7 @@
   var currentImageUrl = "", currentPrompt = "", selectedStyle = "none", selectedRatio = "1:1", refImages = [];
   function renderRefs() {
     var thumbs = document.getElementById("ref-thumbs"), clearBtn = document.getElementById("ref-clear");
+    if (!thumbs) return;
     thumbs.innerHTML = "";
     refImages.forEach(function (dataUrl, i) {
       var wrap = document.createElement("div"); wrap.className = "ref-thumb";
@@ -10,10 +11,12 @@
       rm.onclick = function () { refImages.splice(i, 1); renderRefs(); };
       wrap.appendChild(img); wrap.appendChild(rm); thumbs.appendChild(wrap);
     });
-    clearBtn.hidden = refImages.length === 0;
+    if (clearBtn) clearBtn.hidden = refImages.length === 0;
   }
-  document.getElementById("ref-clear").onclick = function () { refImages = []; renderRefs(); };
-  document.getElementById("ref-input").onchange = function (e) {
+  var refClear = document.getElementById("ref-clear");
+  if (refClear) refClear.onclick = function () { refImages = []; renderRefs(); };
+  var refInput = document.getElementById("ref-input");
+  if (refInput) refInput.onchange = function (e) {
     var files = Array.prototype.slice.call(e.target.files || []); e.target.value = "";
     if (!files.length) return;
     var room = 10 - refImages.length;
@@ -55,10 +58,16 @@
     return found || "";
   }
   function authHeaders(initData) { return { "X-Telegram-Init-Data": initData }; }
-  function toast(msg) { var el = document.getElementById("toast"); el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
-  function setStatus(msg, kind) { var el = document.getElementById("status"); el.textContent = msg || ""; el.className = kind || ""; }
-  function showCredits(n) { document.getElementById("credits").textContent = (n !== undefined && n !== null) ? n : "—"; }
-  function showGate(on) { document.getElementById("gate").hidden = !on; document.getElementById("packs").hidden = on; }
+  function toast(msg) { var el = document.getElementById("toast"); if (!el) return; el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
+  function setStatus(msg, kind) { var el = document.getElementById("status"); if (!el) return; el.textContent = msg || ""; el.className = kind || ""; }
+  function showCredits(n) { var el = document.getElementById("credits"); if (el) el.textContent = (n !== undefined && n !== null) ? n : "—"; }
+  function showGate(on) {
+    var gate = document.getElementById("gate");
+    var packs = document.getElementById("packs");
+    if (gate) gate.hidden = !on;
+    // packs only for logged-in non-owner low-credit flows — keep hidden by default
+    if (packs) packs.hidden = true;
+  }
   document.querySelectorAll("#styles .chip").forEach(function (chip) {
     chip.onclick = function () { document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); }); chip.classList.add("on"); selectedStyle = chip.dataset.style; };
   });
@@ -69,7 +78,9 @@
     tab.onclick = function () {
       document.querySelectorAll(".tab").forEach(function (t) { t.classList.remove("on"); });
       document.querySelectorAll(".view").forEach(function (v) { v.classList.remove("on"); });
-      tab.classList.add("on"); document.getElementById(tab.dataset.view).classList.add("on");
+      tab.classList.add("on");
+      var view = document.getElementById(tab.dataset.view);
+      if (view) view.classList.add("on");
       if (tab.dataset.view === "gallery") loadGallery();
       if (tab.dataset.view === "costs") loadCosts();
     };
@@ -91,12 +102,15 @@
     if (!initData) return;
     fetch("/api/gallery", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       var grid = document.getElementById("grid"), empty = document.getElementById("empty");
-      var items = (d && d.items) || [];
+      if (!grid) return;
+      // API returns { images: [...] } — not items
+      var items = (d && d.images) || (d && d.items) || [];
       grid.innerHTML = "";
-      empty.style.display = items.length ? "none" : "block";
+      if (empty) empty.style.display = items.length ? "none" : "block";
       items.forEach(function (it) {
         var card = document.createElement("div"); card.className = "g-card";
-        card.innerHTML = "<img src=\"" + (it.url || "") + "\" alt=\"\"><div class=\"g-meta\"></div>";
+        var meta = (it.prompt || "").slice(0, 40);
+        card.innerHTML = "<img src=\"" + (it.url || "") + "\" alt=\"\"><div class=\"g-meta\">" + meta + "</div>";
         grid.appendChild(card);
       });
     }).catch(function () {});
@@ -118,7 +132,7 @@
         recent.forEach(function (r) {
           var h = Math.max(4, Math.round((Number(r.estimated_usd) || 0) / max * 120));
           var bar = document.createElement("div");
-          bar.style.cssText = "width:18px;min-width:18px;height:" + h + "px;background:#e85d04;border-radius:4px 4px 0 0;position:relative";
+          bar.style.cssText = "width:18px;min-width:18px;height:" + h + "px;background:#e85d04;border-radius:4px 4px 0 0";
           bar.title = "$" + Number(r.estimated_usd).toFixed(6);
           chart.appendChild(bar);
         });
@@ -142,7 +156,15 @@
     if (!initData) { showGate(true); return; }
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
-    var btn = document.getElementById("btn-generate"); btn.disabled = true;
+    var btn = document.getElementById("btn-generate");
+    btn.disabled = true;
+    // reset preview while generating
+    var after = document.getElementById("after-actions");
+    if (after) after.hidden = true;
+    var ph = document.getElementById("ph");
+    var resultImg = document.getElementById("result");
+    if (resultImg) { resultImg.hidden = true; resultImg.removeAttribute("src"); }
+    if (ph) ph.hidden = false;
     setStatus("Submitting…");
     var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio };
     if (refImages.length) body.images = refImages;
@@ -152,37 +174,42 @@
         if (!x.ok) { setStatus((x.d && x.d.error) || "Failed", "err"); btn.disabled = false; if (x.d && x.d.balance != null) showCredits(x.d.balance); return; }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
         var jobId = x.d.job_id;
-        setStatus("Generating…");
+        setStatus("Generating… (cold start can take 1–3 min)");
         var tries = 0;
         function poll() {
           tries++;
           fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: authHeaders(initData) }).then(function (r) {
-            if (r.status === 204) { if (tries < 120) setTimeout(poll, 2000); else { setStatus("Timed out", "err"); btn.disabled = false; } return; }
+            // allow up to ~6 minutes for cold L4 wake + gen
+            if (r.status === 204) { if (tries < 180) setTimeout(poll, 2000); else { setStatus("Timed out — try again", "err"); btn.disabled = false; } return; }
             return r.json().then(function (d) {
               if (!r.ok) { setStatus((d && d.error) || "Failed", "err"); btn.disabled = false; if (d && d.balance != null) showCredits(d.balance); return; }
               currentImageUrl = d.url; currentPrompt = prompt;
-              document.getElementById("ph").hidden = true;
-              var img = document.getElementById("result"); img.src = d.url; img.hidden = false;
-              document.getElementById("after-actions").hidden = false;
+              if (ph) ph.hidden = true;
+              if (resultImg) { resultImg.src = d.url; resultImg.hidden = false; }
+              if (after) after.hidden = false;
               setStatus("Done", "ok"); btn.disabled = false;
             });
-          }).catch(function () { if (tries < 120) setTimeout(poll, 2000); else { setStatus("Error", "err"); btn.disabled = false; } });
+          }).catch(function () { if (tries < 180) setTimeout(poll, 2000); else { setStatus("Error", "err"); btn.disabled = false; } });
         }
-        setTimeout(poll, 1500);
+        setTimeout(poll, 2000);
       }).catch(function () { setStatus("Network error", "err"); btn.disabled = false; });
   };
   document.getElementById("btn-download").onclick = function () {
     if (!currentImageUrl) return;
     var initData = readLaunchData();
-    fetch("/api/save", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ url: currentImageUrl, prompt: currentPrompt }) })
-      .then(function () { toast("Saved to gallery"); }).catch(function () { toast("Save failed"); });
-    var a = document.createElement("a"); a.href = currentImageUrl; a.download = "stillframe.png"; a.click();
+    // save to gallery via POST /api/gallery (not /api/save)
+    fetch("/api/gallery", {
+      method: "POST",
+      headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
+      body: JSON.stringify({ url: currentImageUrl, prompt: currentPrompt })
+    }).then(function (r) { return r.json(); }).then(function () { toast("Saved to gallery"); }).catch(function () { toast("Save failed"); });
+    var a = document.createElement("a"); a.href = currentImageUrl; a.download = "stillframe.png"; a.target = "_blank"; a.click();
   };
   document.querySelectorAll("[data-pack]").forEach(function (b) {
     b.onclick = function () {
       var initData = readLaunchData();
       if (!initData) return;
-      fetch("/api/buy", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack: b.dataset.pack }) })
+      fetch("/api/create-invoice", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack: b.dataset.pack }) })
         .then(function (r) { return r.json(); }).then(function (d) {
           if (d && d.invoice_url && window.Telegram && window.Telegram.WebApp) window.Telegram.WebApp.openInvoice(d.invoice_url);
           else toast((d && d.error) || "Could not start payment");

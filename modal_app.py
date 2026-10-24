@@ -19,7 +19,7 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 MAX_PENDING = 40
 MCP_MAX = 1
 WAKE_MAX = 8
-NUM_INFERENCE_STEPS = 50
+NUM_INFERENCE_STEPS = 50  # quality kept — do not drop for ₹1 pricing
 MAX_REF_IMAGES = 10
 
 SIZES = {
@@ -178,13 +178,14 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="A100",                    # switched from L40S → A100 80GB
+    gpu="L4",  # ~2.6× cheaper than A100 40GB; quality steps unchanged
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    scaledown_window=2,
+    # Brief warm window for burst traffic — NOT always-on (min_containers=0)
+    scaledown_window=30,
     min_containers=0,
     buffer_containers=0,
     max_containers=1,

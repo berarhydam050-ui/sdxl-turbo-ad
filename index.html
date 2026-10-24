@@ -1,1 +1,115 @@
-SEE_FILE
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Stillframe</title>
+  <script src="/boot.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <div class="top"><h1>Stillframe</h1><div class="credits">⚡ <strong id="credits">—</strong></div></div>
+    <div class="tabs">
+      <button class="tab on" data-view="create" type="button">Create</button>
+      <button class="tab" data-view="gallery" type="button">Gallery</button>
+      <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Costs</button>
+    </div>
+    <div class="view on" id="create">
+      <div class="gate" id="gate" hidden>
+        <strong>Telegram did not send your account.</strong>
+        <p>Opening this inside Telegram is not enough. A normal blue link does not include your login, so credits cannot be counted.</p>
+        <ol>
+          <li>Close this page.</li>
+          <li>Open <b>@RhydamBeraBot</b>.</li>
+          <li>Tap the <b>menu button at the bottom of the chat</b> (next to the message box). Do not tap an old link in the messages.</li>
+        </ol>
+        <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
+      </div>
+      <textarea id="prompt" maxlength="500" placeholder="Describe the image in detail. Longer prompts look better on FLUX 3 Klein. With refs: mention <ref_image_0>, <ref_image_1>…"></textarea>
+      <div class="refs">
+        <div class="label">Reference images (optional · Gemini-style · up to 10)</div>
+        <div class="refs-bar">
+          <label class="chip file" for="ref-input">＋ Add photo</label>
+          <input type="file" id="ref-input" accept="image/*" multiple hidden>
+          <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
+        </div>
+        <div class="refs-thumbs" id="ref-thumbs"></div>
+        <p class="hint" style="text-align:left;margin-top:4px">In the prompt use <ref_image_0>, <ref_image_1>… in the same order</p>
+      </div>
+      <div class="label">Style</div>
+      <div class="row" id="styles">
+        <button type="button" class="chip on" data-style="none">None</button>
+        <button type="button" class="chip" data-style="photo">Photo</button>
+        <button type="button" class="chip" data-style="anime">Anime</button>
+        <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
+        <button type="button" class="chip" data-style="3d">3D</button>
+        <button type="button" class="chip" data-style="fantasy">Fantasy</button>
+        <button type="button" class="chip" data-style="cinematic">Cinematic</button>
+      </div>
+      <div class="label">Ratio</div>
+      <div class="row" id="ratios">
+        <button type="button" class="chip on" data-ratio="1:1">1:1</button>
+        <button type="button" class="chip" data-ratio="9:16">9:16</button>
+        <button type="button" class="chip" data-ratio="16:9">16:9</button>
+      </div>
+      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps · L4 GPU</p>
+      <button class="btn" id="btn-generate" type="button">Generate Image</button>
+      <div class="packs" id="packs" hidden>
+        <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
+        <button class="btn secondary" type="button" data-pack="pack_150">150 credits · 120 Stars</button>
+        <button class="btn secondary" type="button" data-pack="pack_400">400 credits · 280 Stars</button>
+      </div>
+      <p id="status"></p>
+      <div class="frame">
+        <p class="placeholder" id="ph">Your creation will appear here</p>
+        <img id="result" hidden alt="">
+      </div>
+      <div class="actions" id="after-actions" hidden>
+        <button class="btn" id="btn-download" type="button">Download & Save to Gallery</button>
+      </div>
+    </div>
+    <div class="view" id="gallery">
+      <div class="gallery-grid" id="grid"></div>
+      <div class="empty" id="empty">No downloaded images yet<br><span style="font-size:13px">Generate and download to save them here</span></div>
+    </div>
+    <div class="view" id="costs">
+      <div id="cost-stats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
+          <div style="font-size:11px;color:#a39e90">Today</div>
+          <div id="stat-today-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
+          <div id="stat-today-meta" style="font-size:11px;color:#a39e90">0 images</div>
+        </div>
+        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
+          <div style="font-size:11px;color:#a39e90">All time</div>
+          <div id="stat-all-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
+          <div id="stat-all-meta" style="font-size:11px;color:#a39e90">0 images</div>
+        </div>
+      </div>
+      <div class="label">Exact $ per image (bar height = cost)</div>
+      <div id="cost-chart" style="display:flex;align-items:flex-end;gap:4px;height:140px;padding:12px 4px 4px;background:#161814;border:1px solid #2c2e27;border-radius:14px;margin-bottom:12px;overflow-x:auto"></div>
+      <div class="label">Every generation (exact USD)</div>
+      <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:12px">
+          <thead>
+            <tr>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">When</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">User</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Sec</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">$ exact</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Type</th>
+            </tr>
+          </thead>
+          <tbody id="cost-tbody">
+            <tr><td colspan="5" style="color:#a39e90;text-align:center;padding:12px">No data yet — generate an image</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint" style="margin-top:12px">Wall-clock × $0.000222/s (Modal L4). 50 steps · scale-to-zero. Only you see the Costs tab.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

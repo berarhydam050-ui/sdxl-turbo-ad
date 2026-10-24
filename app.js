@@ -1,0 +1,200 @@
+(function () {
+  var currentImageUrl = "", currentPrompt = "", selectedStyle = "none", selectedRatio = "1:1", refImages = [];
+  function renderRefs() {
+    var thumbs = document.getElementById("ref-thumbs"), clearBtn = document.getElementById("ref-clear");
+    thumbs.innerHTML = "";
+    refImages.forEach(function (dataUrl, i) {
+      var wrap = document.createElement("div"); wrap.className = "ref-thumb";
+      var img = document.createElement("img"); img.src = dataUrl; img.alt = "ref " + i;
+      var rm = document.createElement("button"); rm.type = "button"; rm.className = "rm"; rm.textContent = "×";
+      rm.onclick = function () { refImages.splice(i, 1); renderRefs(); };
+      wrap.appendChild(img); wrap.appendChild(rm); thumbs.appendChild(wrap);
+    });
+    clearBtn.hidden = refImages.length === 0;
+  }
+  document.getElementById("ref-clear").onclick = function () { refImages = []; renderRefs(); };
+  document.getElementById("ref-input").onchange = function (e) {
+    var files = Array.prototype.slice.call(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    var room = 10 - refImages.length;
+    if (room <= 0) { toast("Max 10 reference images"); return; }
+    files.slice(0, room).forEach(function (file) {
+      if (!file.type || file.type.indexOf("image/") !== 0) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var dataUrl = reader.result, img = new Image();
+        img.onload = function () {
+          var maxSide = 768, w = img.width, h = img.height;
+          if (w > maxSide || h > maxSide) {
+            var scale = maxSide / Math.max(w, h);
+            w = Math.round(w * scale); h = Math.round(h * scale);
+            var canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+          }
+          if (refImages.length < 10) { refImages.push(dataUrl); renderRefs(); }
+        };
+        img.src = dataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+  function tgApp() { return window.Telegram && window.Telegram.WebApp; }
+  function readLaunchData() {
+    if (window.__sfCapture) return window.__sfCapture;
+    var tg = tgApp();
+    if (tg && typeof tg.initData === "string" && tg.initData.indexOf("hash=") !== -1) { window.__sfCapture = tg.initData; return tg.initData; }
+    function from(source) {
+      if (!source) return "";
+      var raw = source.charAt(0) === "?" || source.charAt(0) === "#" ? source.slice(1) : source;
+      try { var params = new URLSearchParams(raw); var data = params.get("tgWebAppData") || ""; if (data && data.indexOf("hash=") !== -1) return data; } catch (e) {}
+      return "";
+    }
+    var found = from(location.hash) || from(location.search);
+    if (found) window.__sfCapture = found;
+    return found || "";
+  }
+  function authHeaders(initData) { return { "X-Telegram-Init-Data": initData }; }
+  function toast(msg) { var el = document.getElementById("toast"); el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
+  function setStatus(msg, kind) { var el = document.getElementById("status"); el.textContent = msg || ""; el.className = kind || ""; }
+  function showCredits(n) { document.getElementById("credits").textContent = (n !== undefined && n !== null) ? n : "—"; }
+  function showGate(on) { document.getElementById("gate").hidden = !on; document.getElementById("packs").hidden = on; }
+  document.querySelectorAll("#styles .chip").forEach(function (chip) {
+    chip.onclick = function () { document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); }); chip.classList.add("on"); selectedStyle = chip.dataset.style; };
+  });
+  document.querySelectorAll("#ratios .chip").forEach(function (chip) {
+    chip.onclick = function () { document.querySelectorAll("#ratios .chip").forEach(function (c) { c.classList.remove("on"); }); chip.classList.add("on"); selectedRatio = chip.dataset.ratio; };
+  });
+  document.querySelectorAll(".tab").forEach(function (tab) {
+    tab.onclick = function () {
+      document.querySelectorAll(".tab").forEach(function (t) { t.classList.remove("on"); });
+      document.querySelectorAll(".view").forEach(function (v) { v.classList.remove("on"); });
+      tab.classList.add("on"); document.getElementById(tab.dataset.view).classList.add("on");
+      if (tab.dataset.view === "gallery") loadGallery();
+      if (tab.dataset.view === "costs") loadCosts();
+    };
+  });
+  function loadCredits() {
+    var initData = readLaunchData();
+    if (!initData) { showCredits("—"); showGate(true); return; }
+    showGate(false);
+    fetch("/api/credits", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.balance != null) showCredits(d.balance);
+      if (d && d.unlimited) {
+        var t = document.getElementById("tab-costs");
+        if (t) t.hidden = false;
+      }
+    }).catch(function () {});
+  }
+  function loadGallery() {
+    var initData = readLaunchData();
+    if (!initData) return;
+    fetch("/api/gallery", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
+      var grid = document.getElementById("grid"), empty = document.getElementById("empty");
+      var items = (d && d.items) || [];
+      grid.innerHTML = "";
+      empty.style.display = items.length ? "none" : "block";
+      items.forEach(function (it) {
+        var card = document.createElement("div"); card.className = "g-card";
+        card.innerHTML = "<img src=\"" + (it.url || "") + "\" alt=\"\"><div class=\"g-meta\"></div>";
+        grid.appendChild(card);
+      });
+    }).catch(function () {});
+  }
+  function loadCosts() {
+    var initData = readLaunchData();
+    if (!initData) return;
+    fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.owner) return;
+      document.getElementById("stat-today-usd").textContent = "$" + (d.today && d.today.usd != null ? Number(d.today.usd).toFixed(4) : "0.0000");
+      document.getElementById("stat-today-meta").textContent = (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
+      document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");
+      document.getElementById("stat-all-meta").textContent = (d.all_time && d.all_time.images || 0) + " images · " + (d.all_time && d.all_time.cold_starts || 0) + " cold";
+      var chart = document.getElementById("cost-chart"); chart.innerHTML = "";
+      var recent = (d.recent || []).filter(function (r) { return r.status === "done" && r.estimated_usd != null; }).slice(0, 30).reverse();
+      if (!recent.length) { chart.innerHTML = "<div style=\"color:#a39e90;margin:auto\">Generate images to see the chart</div>"; }
+      else {
+        var max = Math.max.apply(null, recent.map(function (r) { return Number(r.estimated_usd) || 0; })) || 0.01;
+        recent.forEach(function (r) {
+          var h = Math.max(4, Math.round((Number(r.estimated_usd) || 0) / max * 120));
+          var bar = document.createElement("div");
+          bar.style.cssText = "width:18px;min-width:18px;height:" + h + "px;background:#e85d04;border-radius:4px 4px 0 0;position:relative";
+          bar.title = "$" + Number(r.estimated_usd).toFixed(6);
+          chart.appendChild(bar);
+        });
+      }
+      var tbody = document.getElementById("cost-tbody"); tbody.innerHTML = "";
+      (d.recent || []).forEach(function (r) {
+        var tr = document.createElement("tr");
+        var when = r.started_at ? new Date(r.started_at).toLocaleString() : "—";
+        tr.innerHTML = "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + when + "</td>" +
+          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.telegram_id || "") + "</td>" +
+          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.duration_sec != null ? r.duration_sec : "—") + "</td>" +
+          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27;color:#e85d04\">" + (r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "—") + "</td>" +
+          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.cold_start ? "COLD" : (r.status || "")) + "</td>";
+        tbody.appendChild(tr);
+      });
+      if (!(d.recent || []).length) tbody.innerHTML = "<tr><td colspan=\"5\" style=\"color:#a39e90;text-align:center;padding:12px\">No data yet</td></tr>";
+    }).catch(function () {});
+  }
+  document.getElementById("btn-generate").onclick = function () {
+    var initData = readLaunchData();
+    if (!initData) { showGate(true); return; }
+    var prompt = document.getElementById("prompt").value.trim();
+    if (!prompt) { setStatus("Enter a prompt", "err"); return; }
+    var btn = document.getElementById("btn-generate"); btn.disabled = true;
+    setStatus("Submitting…");
+    var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio };
+    if (refImages.length) body.images = refImages;
+    fetch("/api/generate", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+      .then(function (x) {
+        if (!x.ok) { setStatus((x.d && x.d.error) || "Failed", "err"); btn.disabled = false; if (x.d && x.d.balance != null) showCredits(x.d.balance); return; }
+        if (x.d && x.d.balance != null) showCredits(x.d.balance);
+        var jobId = x.d.job_id;
+        setStatus("Generating…");
+        var tries = 0;
+        function poll() {
+          tries++;
+          fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: authHeaders(initData) }).then(function (r) {
+            if (r.status === 204) { if (tries < 120) setTimeout(poll, 2000); else { setStatus("Timed out", "err"); btn.disabled = false; } return; }
+            return r.json().then(function (d) {
+              if (!r.ok) { setStatus((d && d.error) || "Failed", "err"); btn.disabled = false; if (d && d.balance != null) showCredits(d.balance); return; }
+              currentImageUrl = d.url; currentPrompt = prompt;
+              document.getElementById("ph").hidden = true;
+              var img = document.getElementById("result"); img.src = d.url; img.hidden = false;
+              document.getElementById("after-actions").hidden = false;
+              setStatus("Done", "ok"); btn.disabled = false;
+            });
+          }).catch(function () { if (tries < 120) setTimeout(poll, 2000); else { setStatus("Error", "err"); btn.disabled = false; } });
+        }
+        setTimeout(poll, 1500);
+      }).catch(function () { setStatus("Network error", "err"); btn.disabled = false; });
+  };
+  document.getElementById("btn-download").onclick = function () {
+    if (!currentImageUrl) return;
+    var initData = readLaunchData();
+    fetch("/api/save", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ url: currentImageUrl, prompt: currentPrompt }) })
+      .then(function () { toast("Saved to gallery"); }).catch(function () { toast("Save failed"); });
+    var a = document.createElement("a"); a.href = currentImageUrl; a.download = "stillframe.png"; a.click();
+  };
+  document.querySelectorAll("[data-pack]").forEach(function (b) {
+    b.onclick = function () {
+      var initData = readLaunchData();
+      if (!initData) return;
+      fetch("/api/buy", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack: b.dataset.pack }) })
+        .then(function (r) { return r.json(); }).then(function (d) {
+          if (d && d.invoice_url && window.Telegram && window.Telegram.WebApp) window.Telegram.WebApp.openInvoice(d.invoice_url);
+          else toast((d && d.error) || "Could not start payment");
+        }).catch(function () { toast("Payment error"); });
+    };
+  });
+  function boot() {
+    var tg = tgApp();
+    if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+    loadCredits();
+    var timer = setInterval(function () { if (readLaunchData()) { clearInterval(timer); loadCredits(); } }, 400);
+    setTimeout(function () { clearInterval(timer); if (!readLaunchData()) showGate(true); }, 2500);
+  }
+  boot();
+})();

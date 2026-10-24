@@ -3,8 +3,8 @@
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
 
-// Modal list price for A100 40GB (matches your Usage page: A100_40GB)
-const A100_USD_PER_SEC = 0.000583;
+// Modal list price for L4 (matches pricing page)
+const GPU_USD_PER_SEC = 0.000222;
 // Heuristic: wall time above this is treated as cold start (wake + gen)
 const COLD_THRESHOLD_SEC = 55;
 
@@ -51,7 +51,7 @@ async function finalizeCost(jobId, status) {
     const started = new Date(row.started_at).getTime();
     const finished = Date.now();
     const durationSec = Math.max(0.1, (finished - started) / 1000);
-    const estimatedUsd = Math.round(durationSec * A100_USD_PER_SEC * 1e6) / 1e6;
+    const estimatedUsd = Math.round(durationSec * GPU_USD_PER_SEC * 1e6) / 1e6;
     const coldStart = durationSec >= COLD_THRESHOLD_SEC;
 
     await fetch(
@@ -166,7 +166,6 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // MUST await so cost is written before the serverless function freezes
   await finalizeCost(jobId, "done");
 
   sendJson(res, 200, {

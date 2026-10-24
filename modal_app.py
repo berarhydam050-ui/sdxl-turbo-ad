@@ -19,13 +19,14 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 MAX_PENDING = 40
 MCP_MAX = 1
 WAKE_MAX = 8
-NUM_INFERENCE_STEPS = 50  # quality kept — do not drop for ₹1 pricing
+NUM_INFERENCE_STEPS = 50  # quality steps kept
 MAX_REF_IMAGES = 10
 
+# Sized for L4 24GB (1024^2 was OOM). ~768 class still looks good on phones.
 SIZES = {
-    "1:1": (1024, 1024),
-    "9:16": (768, 1344),
-    "16:9": (1344, 768),
+    "1:1": (768, 768),
+    "9:16": (576, 1024),
+    "16:9": (1024, 576),
 }
 
 STYLES = {
@@ -178,13 +179,12 @@ def cache_weights() -> str:
 
 @app.cls(
     image=image,
-    gpu="L4",  # ~2.6× cheaper than A100 40GB; quality steps unchanged
+    gpu="L4",
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},
     timeout=300,
     startup_timeout=1200,
-    # Brief warm window for burst traffic — NOT always-on (min_containers=0)
     scaledown_window=30,
     min_containers=0,
     buffer_containers=0,
@@ -224,16 +224,19 @@ class Flux3Klein:
         print(f"[load] remaining blocks: {remaining}")
 
         pipe = blocks.init_pipeline(WEIGHTS_DIR)
+        # bf16 VAE saves a lot of VRAM vs float32 (needed for L4)
         pipe.load_components(
-            dtype={"vae": torch.float32, "default": torch.bfloat16},
+            dtype={"vae": torch.bfloat16, "default": torch.bfloat16},
         )
         pipe.to("cuda")
 
         self.pipe = pipe
         self.images_this_wake = 0
 
-        print("[load] running warmup forward pass for snapshot...")
-        self._png("warmup", 1024, 1024)
+        torch.cuda.empty_cache()
+        print("[load] running warmup forward pass for snapshot (512x512)...")
+        # Small warmup only builds the snapshot path; final gens use SIZES
+        self._png("warmup", 512, 512)
         print("[load] snapshot ready")
 
         torch.cuda.synchronize()
@@ -245,6 +248,7 @@ class Flux3Klein:
 
         torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
         self.images_this_wake = 0
+        torch.cuda.empty_cache()
 
     def _png(
         self,
@@ -342,10 +346,6 @@ class Flux3Klein:
         return self._png(prompt, width, height, ref_b64)
 
 
-# ------------------------------------------------------------------
-# Job-based API that the Vercel frontend expects
-# ------------------------------------------------------------------
-
 @app.function(image=image, cpu=0.25, memory=512, scaledown_window=5, max_containers=8)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
@@ -378,7 +378,6 @@ def submit(body: dict):
     job_id = str(uuid.uuid4())
     stats["pending"] = pending_count() + 1
 
-    # Fire-and-forget generation
     Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64)
 
     return JSONResponse({"job_id": job_id})
@@ -395,7 +394,6 @@ def result(job_id: str = ""):
     try:
         entry = store[job_id]
     except KeyError:
-        # Still processing
         return Response(status_code=204)
 
     if not entry.get("ok"):
@@ -410,7 +408,6 @@ def result(job_id: str = ""):
     except Exception:
         return JSONResponse({"error": "Corrupt image data"}, status_code=500)
 
-    # Clean up after successful read
     try:
         del store[job_id]
     except Exception:

@@ -1,1 +1,210 @@
-PLACEHOLDER
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Stillframe</title>
+  <script>
+    window.__sfCapture = (function () {
+      function from(source) {
+        if (!source) return "";
+        var raw = source.charAt(0) === "?" || source.charAt(0) === "#" ? source.slice(1) : source;
+        try {
+          var params = new URLSearchParams(raw);
+          var data = params.get("tgWebAppData") || "";
+          if (data && data.indexOf("hash=") !== -1) return data;
+        } catch (e) {}
+        return "";
+      }
+      return from(location.hash) || from(location.search) || "";
+    })();
+  </script>
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0d0b; --raise: #161814; --line: #2c2e27; --text: #f3efe4;
+      --muted: #a39e90; --accent: #e85d04; --ink: #1a0d04; --danger: #ffb4a2; --success: #34d399;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(1000px 420px at 80% -10%, rgba(232,93,4,0.16), transparent 55%), var(--bg);
+      color: var(--text); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; min-height: 100vh;
+    }
+    button, [role="button"], a.btn { cursor: pointer; }
+    .app { max-width: 480px; margin: 0 auto; padding: 20px 16px 100px; }
+    .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    h1 { font-family: Palatino, Georgia, serif; font-size: 28px; font-weight: 500; }
+    .credits { background: var(--raise); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 14px; }
+    .credits strong { color: var(--accent); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+    .tab { flex: 1; padding: 10px; border-radius: 12px; background: var(--raise); border: 1px solid var(--line); color: var(--muted); font-weight: 600; font-size: 14px; text-align: center; }
+    .tab.on { background: var(--accent); color: var(--ink); border-color: transparent; }
+    .view { display: none; } .view.on { display: block; }
+    textarea {
+      width: 100%; min-height: 100px; resize: none; border: 1px solid var(--line);
+      border-radius: 14px; background: var(--raise); color: var(--text); padding: 14px; font: inherit; margin-bottom: 12px;
+    }
+    textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .chip { padding: 8px 12px; border-radius: 999px; background: var(--raise); border: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 600; }
+    .chip.on { background: var(--accent); color: var(--ink); border-color: transparent; }
+    .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; width: 100%; }
+    .btn {
+      width: 100%; border: 0; border-radius: 999px; background: var(--accent); color: var(--ink);
+      font: 600 15px/1 inherit; padding: 14px 22px; cursor: pointer; margin-bottom: 10px; text-decoration: none; display: block; text-align: center;
+    }
+    .btn:disabled { opacity: 0.55; }
+    .btn.secondary { background: var(--raise); color: var(--text); border: 1px solid var(--line); }
+    #status { min-height: 1.4em; font-size: 14px; color: var(--muted); margin: 8px 0; text-align: center; }
+    #status.err { color: var(--danger); } #status.ok { color: var(--success); }
+    .frame { margin-top: 12px; border: 1px solid var(--line); border-radius: 18px; background: #090a08; min-height: 280px; display: grid; place-items: center; overflow: hidden; }
+    .frame img { width: 100%; display: block; }
+    .placeholder { color: var(--muted); padding: 24px; text-align: center; }
+    .actions { display: flex; gap: 8px; margin-top: 12px; } .actions .btn { margin: 0; }
+    .gallery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .g-card { background: var(--raise); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    .g-card img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #090a08; }
+    .g-meta { padding: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .g-actions { display: flex; gap: 4px; padding: 0 8px 8px; }
+    .g-actions button { flex: 1; padding: 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--text); }
+    .g-actions .del { color: var(--danger); }
+    .empty { text-align: center; padding: 48px 16px; color: var(--muted); }
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--raise); border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; font-size: 13px; z-index: 90; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90%; text-align: center; }
+    .toast.show { opacity: 1; }
+    .gate { background: #24160d; border: 1px solid #e85d04; border-radius: 16px; padding: 14px; margin-bottom: 14px; color: var(--text); font-size: 14px; }
+    .gate strong { display: block; margin-bottom: 6px; font-size: 16px; }
+    .gate p { margin-bottom: 8px; color: var(--muted); }
+    .gate ol { margin: 0 0 12px 18px; } .gate li { margin: 4px 0; }
+    .packs { display: grid; gap: 8px; margin: 8px 0 16px; }
+    .hint { font-size: 12px; color: var(--muted); text-align: center; margin-bottom: 8px; }
+    .refs { margin-bottom: 12px; }
+    .refs-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+    .refs-thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ref-thumb { position: relative; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #090a08; }
+    .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ref-thumb .rm { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.7); color: #fff; font-size: 12px; line-height: 20px; text-align: center; padding: 0; }
+    .chip.file { display: inline-flex; align-items: center; gap: 4px; }
+    .cost-panel {
+      background: var(--raise); border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px 14px; margin: 10px 0 14px; font-size: 13px;
+    }
+    .cost-panel summary {
+      cursor: pointer; font-weight: 600; color: var(--text); list-style: none;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .cost-panel summary::-webkit-details-marker { display: none; }
+    .cost-panel summary::after { content: "▾"; color: var(--muted); font-size: 12px; }
+    .cost-panel[open] summary::after { content: "▴"; }
+    .cost-rows { margin-top: 10px; display: grid; gap: 6px; }
+    .cost-row { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+    .cost-row strong { color: var(--text); font-weight: 600; }
+    .cost-note { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .cost-highlight { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top"><h1>Stillframe</h1><div class="credits">⚡ <strong id="credits">—</strong></div></div>
+    <div class="tabs">
+      <button class="tab on" data-view="create" type="button">Create</button>
+      <button class="tab" data-view="gallery" type="button">Gallery</button>
+      <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Costs</button>
+    </div>
+    <div class="view on" id="create">
+      <div class="gate" id="gate" hidden>
+        <strong>Telegram did not send your account.</strong>
+        <p>Opening this inside Telegram is not enough. A normal blue link does not include your login, so credits cannot be counted.</p>
+        <ol>
+          <li>Close this page.</li>
+          <li>Open <b>@RhydamBeraBot</b>.</li>
+          <li>Tap the <b>menu button at the bottom of the chat</b> (next to the message box). Do not tap an old link in the messages.</li>
+        </ol>
+        <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
+      </div>
+      <textarea id="prompt" maxlength="500" placeholder="Describe the image in detail. Longer prompts look better on FLUX 3 Klein. With refs: mention <ref_image_0>, <ref_image_1>…"></textarea>
+      <div class="refs">
+        <div class="label">Reference images (optional · Gemini-style · up to 10)</div>
+        <div class="refs-bar">
+          <label class="chip file" for="ref-input">＋ Add photo</label>
+          <input type="file" id="ref-input" accept="image/*" multiple hidden>
+          <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
+        </div>
+        <div class="refs-thumbs" id="ref-thumbs"></div>
+        <p class="hint" style="text-align:left;margin-top:4px">In the prompt use <ref_image_0>, <ref_image_1>… in the same order</p>
+      </div>
+      <div class="label">Style</div>
+      <div class="row" id="styles">
+        <button type="button" class="chip on" data-style="none">None</button>
+        <button type="button" class="chip" data-style="photo">Photo</button>
+        <button type="button" class="chip" data-style="anime">Anime</button>
+        <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
+        <button type="button" class="chip" data-style="3d">3D</button>
+        <button type="button" class="chip" data-style="fantasy">Fantasy</button>
+        <button type="button" class="chip" data-style="cinematic">Cinematic</button>
+      </div>
+      <div class="label">Ratio</div>
+      <div class="row" id="ratios">
+        <button type="button" class="chip on" data-ratio="1:1">1:1</button>
+        <button type="button" class="chip" data-ratio="9:16">9:16</button>
+        <button type="button" class="chip" data-ratio="16:9">16:9</button>
+      </div>
+      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps</p>
+      <button class="btn" id="btn-generate" type="button">Generate Image</button>
+      <div class="packs" id="packs" hidden>
+        <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
+        <button class="btn secondary" type="button" data-pack="pack_150">150 credits · 120 Stars</button>
+        <button class="btn secondary" type="button" data-pack="pack_400">400 credits · 280 Stars</button>
+      </div>
+      <p id="status"></p>
+      <div class="frame">
+        <p class="placeholder" id="ph">Your creation will appear here</p>
+        <img id="result" hidden alt="">
+      </div>
+      <div class="actions" id="after-actions" hidden>
+        <button class="btn" id="btn-download" type="button">Download & Save to Gallery</button>
+      </div>
+    </div>
+    <div class="view" id="gallery">
+      <div class="gallery-grid" id="grid"></div>
+      <div class="empty" id="empty">No downloaded images yet<br><span style="font-size:13px">Generate and download to save them here</span></div>
+    </div>
+    <div class="view" id="costs">
+      <div id="cost-stats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
+          <div style="font-size:11px;color:#a39e90">Today</div>
+          <div id="stat-today-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
+          <div id="stat-today-meta" style="font-size:11px;color:#a39e90">0 images</div>
+        </div>
+        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
+          <div style="font-size:11px;color:#a39e90">All time</div>
+          <div id="stat-all-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
+          <div id="stat-all-meta" style="font-size:11px;color:#a39e90">0 images</div>
+        </div>
+      </div>
+      <div class="label">Exact $ per image (bar height = cost)</div>
+      <div id="cost-chart" style="display:flex;align-items:flex-end;gap:4px;height:140px;padding:12px 4px 4px;background:#161814;border:1px solid #2c2e27;border-radius:14px;margin-bottom:12px;overflow-x:auto"></div>
+      <div class="label">Every generation (exact USD)</div>
+      <div style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;font-size:12px">
+          <thead>
+            <tr>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">When</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">User</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Sec</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">$ exact</th>
+              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Type</th>
+            </tr>
+          </thead>
+          <tbody id="cost-tbody">
+            <tr><td colspan="5" style="color:#a39e90;text-align:center;padding:12px">No data yet — generate an image</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint" style="margin-top:12px">Wall-clock × $0.000222/s (Modal L4). 50 steps · scale-to-zero. Only you see the Costs tab.</p>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/RESTORE_PART2.js"></script>
+</body>
+</html>

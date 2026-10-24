@@ -113,8 +113,8 @@ module.exports = async function handler(req, res) {
 
     sendJson(res, 200, {
       owner: true,
-      rate_usd_per_sec: 0.000583,
-      rate_note: "Modal A100 40GB (matches Usage page)",
+      rate_usd_per_sec: 0.000222,
+      rate_note: "Modal L4",
       today: {
         images: todayCount,
         usd: Math.round(todayUsd * 1e6) / 1e6,

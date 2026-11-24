@@ -20,11 +20,11 @@ WAKE_MAX = 8
 NUM_INFERENCE_STEPS = 50  # quality steps kept
 MAX_REF_IMAGES = 10
 
-# Sized for L4 24GB (1024^2 was OOM). ~768 class still looks good on phones.
+# Klein Base bf16 peaks ~31GB at 1024. L4 is 24GB and OOMs. L40S is 48GB.
 SIZES = {
-    "1:1": (768, 768),
-    "9:16": (576, 1024),
-    "16:9": (1024, 576),
+    "1:1": (1024, 1024),
+    "9:16": (768, 1344),
+    "16:9": (1344, 768),
 }
 
 STYLES = {
@@ -110,7 +110,7 @@ def decode_ref_images(raw_list) -> Optional[List]:
             data = base64.b64decode(b64)
             img = Image.open(io.BytesIO(data)).convert("RGB")
             w, h = img.size
-            min_side, max_side = 256, 768
+            min_side, max_side = 256, 1024
             if w < min_side or h < min_side:
                 scale = max(min_side / w, min_side / h)
                 w, h = int(w * scale), int(h * scale)
@@ -170,13 +170,12 @@ def cache_weights() -> str:
     return "downloaded"
 
 
-# No memory/GPU snapshot. Those wait for a special L4 and stay Pending on Starter.
-# A normal L4 is assigned immediately; first load is slower, later calls reuse the container.
+# Klein Base bf16 needs ~31GB. L40S has 48GB. Prompt upsampler is removed (it needs ~80GB).
 @app.cls(
     image=image,
-    gpu="L4",
+    gpu="L40S",
     volumes={"/cache": weights},
-    timeout=600,
+    timeout=900,
     startup_timeout=900,
     scaledown_window=120,
     max_containers=1,

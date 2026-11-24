@@ -20,7 +20,7 @@ WAKE_MAX = 8
 NUM_INFERENCE_STEPS = 50  # quality steps kept
 MAX_REF_IMAGES = 10
 
-# Klein Base bf16 peaks ~31GB at 1024. L4 is 24GB and OOMs. L40S is 48GB.
+# Klein Base bf16 peaks ~31GB at 1024. L4/A10 are 24GB and OOM.
 SIZES = {
     "1:1": (1024, 1024),
     "9:16": (768, 1344),
@@ -170,10 +170,12 @@ def cache_weights() -> str:
     return "downloaded"
 
 
-# Klein Base bf16 needs ~31GB. L40S has 48GB. Prompt upsampler is removed (it needs ~80GB).
+# Same idea as telegram-mini-app commit 788dfd5 (GPU fallback so it does not wait
+# on one type). L4/A10G are 24GB and cannot hold Klein Base (~31GB). No region pin:
+# Starter cannot use region= and it stuck scheduling last time.
 @app.cls(
     image=image,
-    gpu="L40S",
+    gpu=["L40S", "A100-40GB", "A100-80GB"],
     volumes={"/cache": weights},
     timeout=900,
     startup_timeout=900,

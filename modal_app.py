@@ -178,12 +178,12 @@ def cache_weights() -> str:
     image=image,
     gpu="L4",
     volumes={"/cache": weights},
-    scaledown_window=2,
+    timeout=300,
+    scaledown_window=2,                    # same as working SF3D – starts faster
+    max_containers=1,
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
     secrets=[hf_secret],
-    timeout=900,
-    max_containers=1,
 )
 @modal.concurrent(max_inputs=1)
 class Flux3Klein:

@@ -140,11 +140,8 @@ def pending_count() -> int:
     image=image,
     volumes={"/cache": weights},
     secrets=[hf_secret],
-    cpu=2.0,
-    memory=16384,
     timeout=60 * 60,
     scaledown_window=2,
-    min_containers=0,
     max_containers=1,
 )
 def cache_weights() -> str:
@@ -180,17 +177,13 @@ def cache_weights() -> str:
 @app.cls(
     image=image,
     gpu="L4",
-    cpu=2.0,
-    memory=16384,
     volumes={"/cache": weights},
-    timeout=300,
-    startup_timeout=1200,
-    scaledown_window=30,
-    min_containers=0,
-    buffer_containers=0,
-    max_containers=1,
+    scaledown_window=2,
     enable_memory_snapshot=True,
     experimental_options={"enable_gpu_snapshot": True},
+    secrets=[hf_secret],
+    timeout=900,
+    max_containers=1,
 )
 @modal.concurrent(max_inputs=1)
 class Flux3Klein:
@@ -346,7 +339,7 @@ class Flux3Klein:
         return self._png(prompt, width, height, ref_b64)
 
 
-@app.function(image=image, cpu=0.25, memory=512, scaledown_window=5, max_containers=8)
+@app.function(image=image, scaledown_window=5, max_containers=8)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
     from fastapi.responses import JSONResponse
@@ -383,7 +376,7 @@ def submit(body: dict):
     return JSONResponse({"job_id": job_id})
 
 
-@app.function(image=image, cpu=0.125, memory=256, scaledown_window=2, max_containers=8)
+@app.function(image=image, scaledown_window=2, max_containers=8)
 @modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
 def result(job_id: str = ""):
     from fastapi.responses import JSONResponse, Response

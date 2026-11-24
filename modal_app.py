@@ -1,6 +1,5 @@
 import base64
 import io
-import json
 import os
 import time
 import uuid
@@ -17,7 +16,6 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 
 # Cost guards
 MAX_PENDING = 40
-MCP_MAX = 1
 WAKE_MAX = 8
 NUM_INFERENCE_STEPS = 50  # quality steps kept
 MAX_REF_IMAGES = 10
@@ -56,8 +54,6 @@ STYLES = {
         "realistic proportions, no plastic skin, masterpiece"
     ),
 }
-
-SUPPORTED_MCP = {"2024-11-05", "2025-03-26", "2025-06-18"}
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
@@ -174,20 +170,21 @@ def cache_weights() -> str:
     return "downloaded"
 
 
+# No memory/GPU snapshot. Those wait for a special L4 and stay Pending on Starter.
+# A normal L4 is assigned immediately; first load is slower, later calls reuse the container.
 @app.cls(
     image=image,
     gpu="L4",
     volumes={"/cache": weights},
-    timeout=300,
-    scaledown_window=2,                    # same as working SF3D – starts faster
+    timeout=600,
+    startup_timeout=900,
+    scaledown_window=120,
     max_containers=1,
-    enable_memory_snapshot=True,
-    experimental_options={"enable_gpu_snapshot": True},
     secrets=[hf_secret],
 )
 @modal.concurrent(max_inputs=1)
 class Flux3Klein:
-    @modal.enter(snap=True)
+    @modal.enter()
     def load(self) -> None:
         if not Path(READY_MARKER).exists():
             raise RuntimeError("Weights are not on the volume yet. Run cache_weights first.")
@@ -217,7 +214,6 @@ class Flux3Klein:
         print(f"[load] remaining blocks: {remaining}")
 
         pipe = blocks.init_pipeline(WEIGHTS_DIR)
-        # bf16 VAE saves a lot of VRAM vs float32 (needed for L4)
         pipe.load_components(
             dtype={"vae": torch.bfloat16, "default": torch.bfloat16},
         )
@@ -225,23 +221,8 @@ class Flux3Klein:
 
         self.pipe = pipe
         self.images_this_wake = 0
-
         torch.cuda.empty_cache()
-        print("[load] running warmup forward pass for snapshot (512x512)...")
-        # Small warmup only builds the snapshot path; final gens use SIZES
-        self._png("warmup", 512, 512)
-        print("[load] snapshot ready")
-
-        torch.cuda.synchronize()
-        torch.cuda.empty_cache()
-
-    @modal.enter(snap=False)
-    def wake(self) -> None:
-        import torch
-
-        torch.cuda.manual_seed_all(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
-        self.images_this_wake = 0
-        torch.cuda.empty_cache()
+        print("[load] model on cuda")
 
     def _png(
         self,

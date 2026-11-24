@@ -180,6 +180,7 @@ def cache_weights() -> str:
 @app.cls(
     image=image,
     gpu="L4",
+    region="us",  # Force US region for better GPU availability / lower latency
     cpu=2.0,
     memory=16384,
     volumes={"/cache": weights},

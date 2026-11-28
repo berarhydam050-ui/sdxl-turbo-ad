@@ -174,22 +174,75 @@
         if (!x.ok) { setStatus((x.d && x.d.error) || "Failed", "err"); btn.disabled = false; if (x.d && x.d.balance != null) showCredits(x.d.balance); return; }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
         var jobId = x.d.job_id;
+        if (!jobId) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
         setStatus("Generating… (cold start can take 1–3 min)");
         var tries = 0;
+        var finished = false;
         function poll() {
+          if (finished) return;
           tries++;
-          fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: authHeaders(initData) }).then(function (r) {
-            // allow up to ~6 minutes for cold L4 wake + gen
-            if (r.status === 204) { if (tries < 180) setTimeout(poll, 2000); else { setStatus("Timed out — try again", "err"); btn.disabled = false; } return; }
-            return r.json().then(function (d) {
-              if (!r.ok) { setStatus((d && d.error) || "Failed", "err"); btn.disabled = false; if (d && d.balance != null) showCredits(d.balance); return; }
-              currentImageUrl = d.url; currentPrompt = prompt;
+          fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: authHeaders(initData) })
+            .then(function (r) {
+              // allow up to ~6 minutes for cold L4 wake + gen
+              if (r.status === 204) {
+                if (tries < 180) setTimeout(poll, 2000);
+                else { finished = true; setStatus("Timed out — try again", "err"); btn.disabled = false; }
+                return null;
+              }
+              return r.json().then(function (d) {
+                return { status: r.status, ok: r.ok, d: d };
+              }).catch(function () {
+                // Non-JSON body (rare) — keep polling while tries remain
+                return { status: r.status, ok: false, d: null, parseError: true };
+              });
+            })
+            .then(function (x) {
+              if (!x || finished) return;
+              if (x.parseError) {
+                if (tries < 180) setTimeout(poll, 2000);
+                else { finished = true; setStatus("Error reading result", "err"); btn.disabled = false; }
+                return;
+              }
+              if (!x.ok) {
+                // Real failure from server (generation failed, store failed, etc.)
+                // For transient "Could not store" we can keep polling a few more times
+                // because the image is still in Modal now.
+                var errMsg = (x.d && x.d.error) || "Failed";
+                if (errMsg.indexOf("Could not store") !== -1 && tries < 180) {
+                  setTimeout(poll, 2500);
+                  return;
+                }
+                finished = true;
+                setStatus(errMsg, "err");
+                btn.disabled = false;
+                if (x.d && x.d.balance != null) showCredits(x.d.balance);
+                return;
+              }
+              // Success
+              finished = true;
+              currentImageUrl = x.d.url;
+              currentPrompt = prompt;
               if (ph) ph.hidden = true;
-              if (resultImg) { resultImg.src = d.url; resultImg.hidden = false; }
+              if (resultImg) {
+                resultImg.onload = function () {
+                  resultImg.hidden = false;
+                  setStatus("Done", "ok");
+                };
+                resultImg.onerror = function () {
+                  setStatus("Image URL failed to load", "err");
+                };
+                resultImg.src = x.d.url;
+                resultImg.hidden = false;
+              }
               if (after) after.hidden = false;
-              setStatus("Done", "ok"); btn.disabled = false;
+              setStatus("Done", "ok");
+              btn.disabled = false;
+            })
+            .catch(function () {
+              if (finished) return;
+              if (tries < 180) setTimeout(poll, 2000);
+              else { finished = true; setStatus("Network error", "err"); btn.disabled = false; }
             });
-          }).catch(function () { if (tries < 180) setTimeout(poll, 2000); else { setStatus("Error", "err"); btn.disabled = false; } });
         }
         setTimeout(poll, 2000);
       }).catch(function () { setStatus("Network error", "err"); btn.disabled = false; });

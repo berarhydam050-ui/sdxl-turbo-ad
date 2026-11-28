@@ -79,6 +79,62 @@ async function finalizeCost(jobId, status) {
   }
 }
 
+async function fetchModalResult(endpoint, jobId, proxyKey, proxySecret, retries) {
+  let lastError = null;
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const upstream = await fetch(endpoint + "?job_id=" + encodeURIComponent(jobId), {
+        headers: {
+          "Modal-Key": proxyKey,
+          "Modal-Secret": proxySecret
+        },
+        signal: AbortSignal.timeout(45000)
+      });
+      return upstream;
+    } catch (error) {
+      lastError = error;
+      if (i < retries) {
+        await new Promise((r) => setTimeout(r, 800 * (i + 1)));
+      }
+    }
+  }
+  throw lastError || new Error("Modal result unreachable");
+}
+
+async function uploadToSupabase(supabaseUrl, serviceKey, path, bytes, retries) {
+  let lastStatus = 0;
+  let lastDetail = "";
+  for (let i = 0; i <= retries; i++) {
+    try {
+      const upload = await fetch(supabaseUrl + "/storage/v1/object/creations/" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + serviceKey,
+          apikey: serviceKey,
+          "Content-Type": "image/png",
+          "x-upsert": "true",
+          "cache-control": "public, max-age=31536000"
+        },
+        body: bytes,
+        signal: AbortSignal.timeout(45000)
+      });
+      if (upload.ok) return { ok: true };
+      lastStatus = upload.status;
+      lastDetail = (await upload.text().catch(() => "")).slice(0, 200);
+      // 409 / already exists is fine with upsert, but treat other non-ok as retryable when possible
+      if (upload.status >= 500 || upload.status === 429) {
+        if (i < retries) await new Promise((r) => setTimeout(r, 600 * (i + 1)));
+        continue;
+      }
+      return { ok: false, status: lastStatus, detail: lastDetail };
+    } catch (error) {
+      lastDetail = String(error && error.message ? error.message : error).slice(0, 200);
+      if (i < retries) await new Promise((r) => setTimeout(r, 600 * (i + 1)));
+    }
+  }
+  return { ok: false, status: lastStatus || 502, detail: lastDetail || "upload failed" };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
@@ -111,14 +167,9 @@ module.exports = async function handler(req, res) {
 
   let upstream;
   try {
-    upstream = await fetch(endpoint + "?job_id=" + encodeURIComponent(jobId), {
-      headers: {
-        "Modal-Key": proxyKey,
-        "Modal-Secret": proxySecret
-      },
-      signal: AbortSignal.timeout(45000)
-    });
+    upstream = await fetchModalResult(endpoint, jobId, proxyKey, proxySecret, 2);
   } catch (error) {
+    // Transient network — tell client to keep polling (same as 204)
     sendJson(res, 502, { error: "Still working. Try again." });
     return;
   }
@@ -139,30 +190,30 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const bytes = Buffer.from(await upstream.arrayBuffer());
-  const path = jobId + ".png";
-  let upload;
+  let bytes;
   try {
-    upload = await fetch(supabaseUrl + "/storage/v1/object/creations/" + path, {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + serviceKey,
-        apikey: serviceKey,
-        "Content-Type": "image/png",
-        "x-upsert": "true",
-        "cache-control": "public, max-age=31536000"
-      },
-      body: bytes,
-      signal: AbortSignal.timeout(30000)
-    });
+    bytes = Buffer.from(await upstream.arrayBuffer());
   } catch (error) {
-    sendJson(res, 502, { error: "Could not store the image" });
+    sendJson(res, 502, { error: "Could not read image from Modal" });
     return;
   }
 
+  if (!bytes || bytes.length < 100) {
+    sendJson(res, 502, { error: "Empty image from Modal" });
+    return;
+  }
+
+  const path = jobId + ".png";
+  const upload = await uploadToSupabase(supabaseUrl, serviceKey, path, bytes, 2);
+
   if (!upload.ok) {
-    const detail = await upload.text().catch(() => "");
-    sendJson(res, 502, { error: "Could not store the image", detail: detail.slice(0, 200) });
+    // Image is still in Modal Dict (we no longer delete on read),
+    // so the next poll can retry the upload successfully.
+    sendJson(res, 502, {
+      error: "Could not store the image",
+      detail: upload.detail || "",
+      status: upload.status || 502
+    });
     return;
   }
 

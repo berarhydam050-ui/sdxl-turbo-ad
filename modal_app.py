@@ -296,6 +296,7 @@ class Flux3Klein:
             store[job_id] = {
                 "ok": True,
                 "png": base64.b64encode(png_bytes).decode("ascii"),
+                "created_at": time.time(),
             }
             t_total = time.perf_counter() - t0
             n_ref = len(ref_b64) if ref_b64 else 0
@@ -304,7 +305,7 @@ class Flux3Klein:
                 f"size={width}x{height}  refs={n_ref}  steps={NUM_INFERENCE_STEPS}"
             )
         except Exception as e:
-            store[job_id] = {"ok": False}
+            store[job_id] = {"ok": False, "created_at": time.time()}
             print(f"[job {job_id[:8]}] FAILED after {time.perf_counter()-t0:.2f}s: {e}")
         finally:
             stats["pending"] = max(0, pending_count() - 1)
@@ -360,6 +361,14 @@ def submit(body: dict):
 @app.function(image=image, scaledown_window=2, max_containers=8)
 @modal.fastapi_endpoint(method="GET", label="result", requires_proxy_auth=True, docs=False)
 def result(job_id: str = ""):
+    """Return the PNG for a finished job.
+
+    IMPORTANT: Do NOT delete the entry on first successful read.
+    The Vercel proxy may fail after receiving the bytes (Supabase upload
+    timeout, network blip, etc.). Keeping the result lets the next poll
+    succeed instead of returning 204 forever and leaving a blank UI.
+    Entries are small in number for this app; old ones can be pruned later.
+    """
     from fastapi.responses import JSONResponse, Response
 
     if not job_id or len(job_id) < 8:
@@ -382,9 +391,6 @@ def result(job_id: str = ""):
     except Exception:
         return JSONResponse({"error": "Corrupt image data"}, status_code=500)
 
-    try:
-        del store[job_id]
-    except Exception:
-        pass
-
+    # Intentionally keep the entry so retries can still fetch the image.
+    # (Previously we deleted here, which caused intermittent blank results.)
     return Response(content=png_bytes, media_type="image/png")

@@ -60,13 +60,20 @@
   function authHeaders(initData) { return { "X-Telegram-Init-Data": initData }; }
   function toast(msg) { var el = document.getElementById("toast"); if (!el) return; el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
   function setStatus(msg, kind) { var el = document.getElementById("status"); if (!el) return; el.textContent = msg || ""; el.className = kind || ""; }
-  function showCredits(n) { var el = document.getElementById("credits"); if (el) el.textContent = (n !== undefined && n !== null) ? n : "—"; }
+  function showCredits(n) {
+    var el = document.getElementById("credits");
+    if (el) el.textContent = (n !== undefined && n !== null) ? n : "—";
+    // Show purchase packs when user has fewer than 5 credits (not enough for one image)
+    var packs = document.getElementById("packs");
+    if (packs) {
+      var balance = Number(n);
+      packs.hidden = !(balance >= 0 && balance < 5);
+    }
+  }
   function showGate(on) {
     var gate = document.getElementById("gate");
-    var packs = document.getElementById("packs");
     if (gate) gate.hidden = !on;
-    // packs only for logged-in non-owner low-credit flows — keep hidden by default
-    if (packs) packs.hidden = true;
+    // Do not force-hide packs here; showCredits controls them based on balance
   }
   document.querySelectorAll("#styles .chip").forEach(function (chip) {
     chip.onclick = function () { document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); }); chip.classList.add("on"); selectedStyle = chip.dataset.style; };
@@ -93,7 +100,9 @@
       if (d && d.balance != null) showCredits(d.balance);
       if (d && d.unlimited) {
         var t = document.getElementById("tab-costs");
-        if (t) t.hidden = false;
+        if (t) t.hidden = false;\n        // Hide packs for unlimited users
+        var packs = document.getElementById("packs");
+        if (packs) packs.hidden = true;
       }
     }).catch(function () {});
   }
@@ -171,7 +180,17 @@
     fetch("/api/generate", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (x) {
-        if (!x.ok) { setStatus((x.d && x.d.error) || "Failed", "err"); btn.disabled = false; if (x.d && x.d.balance != null) showCredits(x.d.balance); return; }
+        if (!x.ok) {
+          setStatus((x.d && x.d.error) || "Failed", "err");
+          btn.disabled = false;
+          if (x.d && x.d.balance != null) showCredits(x.d.balance);
+          // Show packs on insufficient credits
+          if (x.d && (x.d.error || "").indexOf("credits") !== -1) {
+            var packs = document.getElementById("packs");
+            if (packs) packs.hidden = false;
+          }
+          return;
+        }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
         var jobId = x.d.job_id;
         if (!jobId) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
@@ -224,15 +243,29 @@
               currentPrompt = prompt;
               if (ph) ph.hidden = true;
               if (resultImg) {
-                resultImg.onload = function () {
+                var loadAttempts = 0;
+                function tryLoad() {
+                  loadAttempts++;
+                  resultImg.onload = function () {
+                    resultImg.hidden = false;
+                    setStatus("Done", "ok");
+                  };
+                  resultImg.onerror = function () {
+                    if (loadAttempts < 3) {
+                      // Retry after a short delay (Supabase CDN sometimes needs a moment)
+                      setTimeout(tryLoad, 800 * loadAttempts);
+                    } else {
+                      setStatus("Image URL failed to load — try Download or regenerate", "err");
+                      // Keep the download button available even if preview fails
+                      if (after) after.hidden = false;
+                    }
+                  };
+                  // Cache-bust on retries
+                  var url = x.d.url + (loadAttempts > 1 ? (x.d.url.indexOf("?") === -1 ? "?" : "&") + "t=" + Date.now() : "");
+                  resultImg.src = url;
                   resultImg.hidden = false;
-                  setStatus("Done", "ok");
-                };
-                resultImg.onerror = function () {
-                  setStatus("Image URL failed to load", "err");
-                };
-                resultImg.src = x.d.url;
-                resultImg.hidden = false;
+                }
+                tryLoad();
               }
               if (after) after.hidden = false;
               setStatus("Done", "ok");

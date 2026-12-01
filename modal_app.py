@@ -19,6 +19,7 @@ MAX_PENDING = 40
 WAKE_MAX = 8
 NUM_INFERENCE_STEPS = 50  # quality steps kept
 MAX_REF_IMAGES = 10
+FINAL_PROMPT_MAX = 1600
 
 # Klein Base bf16 peaks ~31GB at 1024. L4/A10 are 24GB and OOM.
 SIZES = {
@@ -54,6 +55,19 @@ STYLES = {
         "realistic proportions, no plastic skin, masterpiece"
     ),
 }
+
+ORDINALS = (
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+)
 
 app = modal.App(APP_NAME)
 weights = modal.Volume.from_name(VOLUME_NAME, create_if_missing=True)
@@ -92,6 +106,40 @@ image = (
 
 def normalize_prompt(value: str) -> str:
     return " ".join(value.split())
+
+
+def caption_with_refs(prompt: str, n_refs: int, style_suffix: str) -> str:
+    """Bind added photos into the caption Klein conditions on.
+
+    The prompt upsampler is not loaded (it does not fit beside Klein Base).
+    Without `<ref_image_N>` named in order, the reference pixels are easy to ignore
+    and the result follows only the text.
+    """
+    if n_refs <= 0:
+        extra = (" " + style_suffix) if style_suffix else ""
+        return normalize_prompt(prompt + extra)
+
+    if n_refs == 1:
+        lead = (
+            "Finished picture of the same subject as the first image (<ref_image_0>). "
+            "Keep that person's recognizable identity, face, age, and features from the reference photo, "
+            "and change only what this description asks: "
+        )
+    else:
+        named = ", ".join(
+            f"the {ORDINALS[i]} image (<ref_image_{i}>)" for i in range(min(n_refs, MAX_REF_IMAGES))
+        )
+        lead = (
+            f"Use the reference photos in this order: {named}. "
+            "The main subject is the person in the first image (<ref_image_0>); "
+            "keep their recognizable identity unless the description changes it. "
+            "Build the finished picture from those references and this description: "
+        )
+    style = f" Visual style: {style_suffix}." if style_suffix else ""
+    text = normalize_prompt(lead + prompt.rstrip(". ") + "." + style)
+    if len(text) > FINAL_PROMPT_MAX:
+        text = text[:FINAL_PROMPT_MAX].rsplit(" ", 1)[0]
+    return text
 
 
 def decode_ref_images(raw_list) -> Optional[List]:
@@ -342,13 +390,15 @@ def submit(body: dict):
     if pending_count() >= MAX_PENDING:
         return JSONResponse({"error": "Too many pending jobs. Try again shortly."}, status_code=429)
 
-    suffix = STYLES[style]
-    final_prompt = normalize_prompt(prompt + ((" " + suffix) if suffix else ""))
     width, height = SIZES[ratio]
 
     ref_b64 = None
     if isinstance(raw_images, list) and raw_images:
-        ref_b64 = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
+        cleaned = [str(x) for x in raw_images[:MAX_REF_IMAGES] if isinstance(x, str) and x.strip()]
+        if cleaned:
+            ref_b64 = cleaned
+
+    final_prompt = caption_with_refs(prompt, len(ref_b64) if ref_b64 else 0, STYLES[style])
 
     job_id = str(uuid.uuid4())
     stats["pending"] = pending_count() + 1

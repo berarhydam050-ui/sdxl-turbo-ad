@@ -23,4 +23,6 @@ create index if not exists generation_costs_started_at_idx
 create index if not exists generation_costs_status_idx
   on public.generation_costs(status);
 
--- No RLS: only accessed via service_role from the backend
+alter table public.generation_costs enable row level security;
+revoke all on table public.generation_costs from public, anon, authenticated;
+grant select, insert, update, delete on table public.generation_costs to service_role;

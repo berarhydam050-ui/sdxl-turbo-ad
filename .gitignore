@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+.python-version
+.DS_Store
+*.log
+.vercel
+.modal

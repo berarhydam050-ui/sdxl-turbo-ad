@@ -2,14 +2,11 @@
 
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
-
-function sendJson(res, status, payload) {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.status(status).send(JSON.stringify(payload));
-}
+const { sendJson, guard } = require("../lib/http");
+const { allow } = require("../lib/rate-limit");
 
 module.exports = async function handler(req, res) {
+  if (guard(req, res)) return;
   if (req.method !== "GET") {
     res.setHeader("Allow", "GET");
     sendJson(res, 405, { error: "Method not allowed" });
@@ -22,6 +19,10 @@ module.exports = async function handler(req, res) {
   const user = userFromRequest(req, process.env.TELEGRAM_BOT_TOKEN);
   if (!user) {
     sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
+    return;
+  }
+  if (!(await allow("credits:" + user.id, 30, 60))) {
+    sendJson(res, 429, { error: "Too many requests. Wait a minute." });
     return;
   }
   try {

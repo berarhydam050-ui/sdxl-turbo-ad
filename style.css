@@ -62,3 +62,19 @@ textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ref-thumb .rm { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; border: 0; background: rgba(0,0,0,0.7); color: #fff; font-size: 12px; line-height: 20px; text-align: center; padding: 0; }
 .chip.file { display: inline-flex; align-items: center; gap: 4px; }
+.hint.left { text-align: left; margin-top: 4px; }
+.hint.spaced { margin-top: 12px; }
+.empty-sub { font-size: 13px; }
+.cost-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.cost-card { background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.cost-k, .cost-meta { font-size: 11px; color: var(--muted); }
+.cost-v { font-size: 18px; font-weight: 700; color: var(--accent); }
+.cost-chart { display: flex; align-items: flex-end; gap: 4px; height: 140px; padding: 12px 4px 4px; background: var(--raise); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 12px; overflow-x: auto; }
+.cost-bar { width: 18px; min-width: 18px; background: var(--accent); border-radius: 4px 4px 0 0; }
+.chart-empty { color: var(--muted); margin: auto; }
+.cost-table-wrap { overflow-x: auto; }
+.cost-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.cost-table th, .cost-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); color: var(--text); }
+.cost-table th { color: var(--muted); font-weight: 600; }
+.cost-usd { color: var(--accent); }
+.cost-empty { color: var(--muted); text-align: center; padding: 12px; }

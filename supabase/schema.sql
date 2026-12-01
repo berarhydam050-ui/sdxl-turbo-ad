@@ -209,25 +209,31 @@ values (
 on conflict (id) do update
 set public = true;
 
--- Allow anyone to view (read) objects in the creations bucket
+-- Public read so generated image URLs can load. Writes are service_role only.
 drop policy if exists "Anyone can view creations" on storage.objects;
-create policy "Anyone can view creations"
+drop policy if exists "Public read creations" on storage.objects;
+create policy "Public read creations"
   on storage.objects for select
+  to public
   using (bucket_id = 'creations');
 
--- Allow service_role (and authenticated if needed) to upload
--- Service role bypasses RLS, but this helps if you ever upload from client
 drop policy if exists "Service can upload creations" on storage.objects;
-create policy "Service can upload creations"
+drop policy if exists "Service role writes creations" on storage.objects;
+create policy "Service role writes creations"
   on storage.objects for insert
+  to service_role
   with check (bucket_id = 'creations');
 
 drop policy if exists "Service can update creations" on storage.objects;
-create policy "Service can update creations"
+drop policy if exists "Service role updates creations" on storage.objects;
+create policy "Service role updates creations"
   on storage.objects for update
+  to service_role
   using (bucket_id = 'creations');
 
 drop policy if exists "Service can delete creations" on storage.objects;
-create policy "Service can delete creations"
+drop policy if exists "Service role deletes creations" on storage.objects;
+create policy "Service role deletes creations"
   on storage.objects for delete
+  to service_role
   using (bucket_id = 'creations');

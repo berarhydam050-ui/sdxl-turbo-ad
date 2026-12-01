@@ -2,23 +2,18 @@
 
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
-
-const STYLES = new Set(["none", "photo", "anime", "cyberpunk", "3d", "fantasy", "cinematic"]);
-const RATIOS = new Set(["1:1", "9:16", "16:9"]);
-const MAX_REF_IMAGES = 10;
-
-function sendJson(res, status, payload) {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.status(status).send(JSON.stringify(payload));
-}
+const { sendJson, guard } = require("../lib/http");
+const { jobToken } = require("../lib/jobs");
+const { isOwner } = require("../lib/owners");
+const { allow } = require("../lib/rate-limit");
+const { STYLES, RATIOS, cleanPrompt, parseBody, refImages } = require("../lib/validate");
 
 async function logJobStart(jobId, telegramId) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey || !jobId) return { ok: false, reason: "missing config" };
+  if (!supabaseUrl || !serviceKey || !jobId) return false;
   try {
-    const res = await fetch(supabaseUrl + "/rest/v1/generation_costs", {
+    const response = await fetch(supabaseUrl + "/rest/v1/generation_costs", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -34,17 +29,38 @@ async function logJobStart(jobId, telegramId) {
       }),
       signal: AbortSignal.timeout(8000)
     });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      return { ok: false, status: res.status, detail: detail.slice(0, 300) };
-    }
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, reason: String(e && e.message ? e.message : e).slice(0, 200) };
+    return response.ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+async function countSince(telegramId, sinceIso) {
+  const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return null;
+  try {
+    const response = await fetch(
+      supabaseUrl + "/rest/v1/generation_costs?telegram_id=eq." + telegramId +
+        "&started_at=gte." + encodeURIComponent(sinceIso) + "&select=job_id&limit=80",
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: "Bearer " + serviceKey
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    if (!response.ok) return null;
+    const rows = await response.json();
+    return Array.isArray(rows) ? rows.length : null;
+  } catch (error) {
+    return null;
   }
 }
 
 module.exports = async function handler(req, res) {
+  if (guard(req, res)) return;
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     sendJson(res, 405, { error: "Method not allowed" });
@@ -54,17 +70,8 @@ module.exports = async function handler(req, res) {
   const endpoint = process.env.MODAL_ENDPOINT_URL;
   const proxyKey = process.env.MODAL_TOKEN_ID;
   const proxySecret = process.env.MODAL_TOKEN_SECRET;
-
   if (!endpoint || !proxyKey || !proxySecret || !credits.configured()) {
-    sendJson(res, 500, {
-      error: "Server is missing configuration",
-      missing: {
-        endpoint: !endpoint,
-        proxyKey: !proxyKey,
-        proxySecret: !proxySecret,
-        credits: !credits.configured()
-      }
-    });
+    sendJson(res, 500, { error: "Server is missing configuration" });
     return;
   }
 
@@ -74,19 +81,36 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  const body = req.body && typeof req.body === "object" ? req.body : {};
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  const style = STYLES.has(body.style) ? body.style : "none";
-  const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
-
-  let images = null;
-  if (Array.isArray(body.images) && body.images.length) {
-    images = body.images
-      .filter((x) => typeof x === "string" && x.trim())
-      .slice(0, MAX_REF_IMAGES);
-    if (!images.length) images = null;
+  const owner = isOwner(user.id);
+  const perMinute = owner ? 12 : 4;
+  if (!(await allow("gen:" + user.id, perMinute, 60))) {
+    sendJson(res, 429, { error: "Too many requests. Wait a minute." });
+    return;
+  }
+  const recent = await countSince(user.id, new Date(Date.now() - 60000).toISOString());
+  if (recent !== null && recent >= perMinute) {
+    sendJson(res, 429, { error: "Too many requests. Wait a minute." });
+    return;
+  }
+  if (!owner) {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
+    const today = await countSince(user.id, start);
+    if (today !== null && today >= 60) {
+      sendJson(res, 429, { error: "Daily generation limit reached." });
+      return;
+    }
   }
 
+  const body = parseBody(req);
+  const prompt = cleanPrompt(body.prompt);
+  const style = STYLES.has(body.style) ? body.style : "none";
+  const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
+  const refs = refImages(body.images);
+  if (refs.error) {
+    sendJson(res, 400, { error: refs.error });
+    return;
+  }
   if (!prompt || prompt.length > 500) {
     sendJson(res, 400, { error: "Prompt must be 1 to 500 characters" });
     return;
@@ -100,12 +124,12 @@ module.exports = async function handler(req, res) {
       sendJson(res, 402, { error: "Not enough credits." });
       return;
     }
-    sendJson(res, 502, { error: "Could not check credits", detail: String(error.message || error).slice(0, 200) });
+    sendJson(res, 502, { error: "Could not check credits" });
     return;
   }
 
-  const payloadBody = { prompt, style, ratio };
-  if (images) payloadBody.images = images;
+  const payloadBody = { prompt: prompt, style: style, ratio: ratio };
+  if (refs.images) payloadBody.images = refs.images;
 
   let upstream;
   try {
@@ -120,9 +144,8 @@ module.exports = async function handler(req, res) {
       signal: AbortSignal.timeout(120000)
     });
   } catch (error) {
-    await credits.refund(user.id).catch(() => {});
-    const msg = String(error && error.message ? error.message : error).slice(0, 200);
-    sendJson(res, 502, { error: "Could not reach Modal", detail: msg });
+    await credits.refund(user.id).catch(function () {});
+    sendJson(res, 502, { error: "Could not reach the image service" });
     return;
   }
 
@@ -130,25 +153,31 @@ module.exports = async function handler(req, res) {
   try {
     payload = await upstream.json();
   } catch (error) {
-    await credits.refund(user.id).catch(() => {});
-    sendJson(res, 502, { error: "Modal returned non-JSON", status: upstream.status });
+    await credits.refund(user.id).catch(function () {});
+    sendJson(res, 502, { error: "Image service returned an invalid response" });
     return;
   }
 
-  if (!upstream.ok) {
-    await credits.refund(user.id).catch(() => {});
-    sendJson(res, upstream.status || 502, {
-      error: payload.error || payload.detail || "Generation failed",
-      status: upstream.status,
-      payload: payload
-    });
+  if (!upstream.ok || !payload || typeof payload.job_id !== "string") {
+    await credits.refund(user.id).catch(function () {});
+    sendJson(res, 502, { error: "Generation failed" });
     return;
   }
 
-  // MUST await — Vercel freezes the isolate after the response is sent
-  if (payload && payload.job_id) {
-    await logJobStart(payload.job_id, user.id);
+  const jobId = payload.job_id;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) {
+    await credits.refund(user.id).catch(function () {});
+    sendJson(res, 502, { error: "Generation failed" });
+    return;
   }
 
-  sendJson(res, 200, { ...payload, ...wallet });
+  await logJobStart(jobId, user.id);
+  sendJson(res, 200, {
+    job_id: jobId,
+    job_token: jobToken(jobId, user.id),
+    balance: wallet.balance,
+    images_left: wallet.images_left,
+    cost: wallet.cost,
+    unlimited: wallet.unlimited === true
+  });
 };

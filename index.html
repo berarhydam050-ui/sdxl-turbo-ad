@@ -36,7 +36,7 @@
           <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
         </div>
         <div class="refs-thumbs" id="ref-thumbs"></div>
-        <p class="hint" style="text-align:left;margin-top:4px">In the prompt use <ref_image_0>, <ref_image_1>… in the same order</p>
+        <p class="hint left">In the prompt use <ref_image_0>, <ref_image_1>… in the same order</p>
       </div>
       <div class="label">Style</div>
       <div class="row" id="styles">
@@ -72,41 +72,41 @@
     </div>
     <div class="view" id="gallery">
       <div class="gallery-grid" id="grid"></div>
-      <div class="empty" id="empty">No downloaded images yet<br><span style="font-size:13px">Generate and download to save them here</span></div>
+      <div class="empty" id="empty">No downloaded images yet<br><span class="empty-sub">Generate and download to save them here</span></div>
     </div>
     <div class="view" id="costs">
-      <div id="cost-stats" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
-          <div style="font-size:11px;color:#a39e90">Today</div>
-          <div id="stat-today-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
-          <div id="stat-today-meta" style="font-size:11px;color:#a39e90">0 images</div>
+      <div class="cost-stats" id="cost-stats">
+        <div class="cost-card">
+          <div class="cost-k">Today</div>
+          <div id="stat-today-usd" class="cost-v">—</div>
+          <div id="stat-today-meta" class="cost-meta">0 images</div>
         </div>
-        <div style="background:#161814;border:1px solid #2c2e27;border-radius:12px;padding:12px">
-          <div style="font-size:11px;color:#a39e90">All time</div>
-          <div id="stat-all-usd" style="font-size:18px;font-weight:700;color:#e85d04">—</div>
-          <div id="stat-all-meta" style="font-size:11px;color:#a39e90">0 images</div>
+        <div class="cost-card">
+          <div class="cost-k">All time</div>
+          <div id="stat-all-usd" class="cost-v">—</div>
+          <div id="stat-all-meta" class="cost-meta">0 images</div>
         </div>
       </div>
       <div class="label">Exact $ per image (bar height = cost)</div>
-      <div id="cost-chart" style="display:flex;align-items:flex-end;gap:4px;height:140px;padding:12px 4px 4px;background:#161814;border:1px solid #2c2e27;border-radius:14px;margin-bottom:12px;overflow-x:auto"></div>
+      <div id="cost-chart" class="cost-chart"></div>
       <div class="label">Every generation (exact USD)</div>
-      <div style="overflow-x:auto">
-        <table style="width:100%;border-collapse:collapse;font-size:12px">
+      <div class="cost-table-wrap">
+        <table class="cost-table">
           <thead>
             <tr>
-              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">When</th>
-              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">User</th>
-              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Sec</th>
-              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">$ exact</th>
-              <th style="text-align:left;padding:8px 6px;border-bottom:1px solid #2c2e27;color:#a39e90">Type</th>
+              <th>When</th>
+              <th>User</th>
+              <th>Sec</th>
+              <th>$ exact</th>
+              <th>Type</th>
             </tr>
           </thead>
           <tbody id="cost-tbody">
-            <tr><td colspan="5" style="color:#a39e90;text-align:center;padding:12px">No data yet — generate an image</td></tr>
+            <tr><td colspan="5" class="cost-empty">No data yet — generate an image</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="hint" style="margin-top:12px">Wall-clock × $0.000222/s (Modal L4). 50 steps · scale-to-zero. Only you see the Costs tab.</p>
+      <p class="hint spaced">Wall-clock × $0.000222/s (Modal L4). 50 steps · scale-to-zero. Only you see the Costs tab.</p>
     </div>
   </div>
   <div class="toast" id="toast"></div>

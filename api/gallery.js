@@ -1,70 +1,72 @@
 "use strict";
 
 const { userFromRequest } = require("../lib/telegram");
+const { sendJson, guard } = require("../lib/http");
+const { allow } = require("../lib/rate-limit");
+const { UUID_RE, cleanPrompt, parseBody, publicCreationUrl } = require("../lib/validate");
 
-function sendJson(res, status, payload) {
-  res.setHeader("Content-Type", "application/json; charset=utf-8");
-  res.setHeader("Cache-Control", "no-store");
-  res.status(status).send(JSON.stringify(payload));
-}
-
-async function supabaseFetch(path, options = {}) {
-  const url = process.env.SUPABASE_URL.replace(/\/$/, "") + path;
-  const res = await fetch(url, {
-    ...options,
-    headers: {
+async function supabaseFetch(path, options) {
+  const response = await fetch(process.env.SUPABASE_URL.replace(/\/$/, "") + path, {
+    method: options && options.method,
+    headers: Object.assign({
       "Content-Type": "application/json",
       apikey: process.env.SUPABASE_SERVICE_ROLE_KEY,
-      Authorization: "Bearer " + process.env.SUPABASE_SERVICE_ROLE_KEY,
-      ...(options.headers || {})
-    },
+      Authorization: "Bearer " + process.env.SUPABASE_SERVICE_ROLE_KEY
+    }, (options && options.headers) || {}),
+    body: options && options.body,
     signal: AbortSignal.timeout(8000)
   });
-  const text = await res.text();
+  const text = await response.text();
   let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch (e) {}
-  return { ok: res.ok, status: res.status, data, text };
+  try { data = text ? JSON.parse(text) : null; } catch (error) {}
+  return { ok: response.ok, data: data };
 }
 
 module.exports = async function handler(req, res) {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  if (!botToken || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  if (guard(req, res)) return;
+  if (!process.env.TELEGRAM_BOT_TOKEN || !process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
     sendJson(res, 500, { error: "Server not configured" });
     return;
   }
-
-  const user = userFromRequest(req, botToken);
+  const user = userFromRequest(req, process.env.TELEGRAM_BOT_TOKEN);
   if (!user) {
     sendJson(res, 401, { error: "Open Stillframe from the Telegram bot." });
     return;
   }
-
+  if (!(await allow("gallery:" + user.id, 30, 60))) {
+    sendJson(res, 429, { error: "Too many requests. Wait a minute." });
+    return;
+  }
   const telegramId = user.id;
 
-  // GET = list gallery
   if (req.method === "GET") {
     const result = await supabaseFetch(
-      "/rest/v1/telegram_images?telegram_id=eq." + telegramId + "&order=created_at.desc&select=id,prompt,url,created_at"
+      "/rest/v1/telegram_images?telegram_id=eq." + telegramId + "&order=created_at.desc&select=id,prompt,url,created_at&limit=100"
     );
     if (!result.ok) {
       sendJson(res, 502, { error: "Could not load gallery" });
       return;
     }
-    sendJson(res, 200, { images: result.data || [] });
+    const images = (Array.isArray(result.data) ? result.data : []).map(function (row) {
+      return {
+        id: row.id,
+        prompt: typeof row.prompt === "string" ? row.prompt.slice(0, 300) : "",
+        url: publicCreationUrl(row.url, process.env.SUPABASE_URL) || "",
+        created_at: row.created_at
+      };
+    }).filter(function (row) { return row.url; });
+    sendJson(res, 200, { images: images });
     return;
   }
 
-  // POST = save image (when user downloads)
   if (req.method === "POST") {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const url = typeof body.url === "string" ? body.url.trim() : "";
-    const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 300) : "";
-
+    const body = parseBody(req);
+    const url = publicCreationUrl(body.url, process.env.SUPABASE_URL);
+    const prompt = cleanPrompt(body.prompt).slice(0, 300);
     if (!url) {
       sendJson(res, 400, { error: "Missing image url" });
       return;
     }
-
     const result = await supabaseFetch("/rest/v1/telegram_images", {
       method: "POST",
       headers: { Prefer: "return=representation" },
@@ -74,36 +76,33 @@ module.exports = async function handler(req, res) {
         url: url
       })
     });
-
     if (!result.ok) {
       sendJson(res, 502, { error: "Could not save image" });
       return;
     }
-
     const saved = Array.isArray(result.data) ? result.data[0] : result.data;
-    sendJson(res, 200, { ok: true, image: saved });
+    sendJson(res, 200, {
+      ok: true,
+      image: saved ? { id: saved.id, prompt: saved.prompt, url: url, created_at: saved.created_at } : null
+    });
     return;
   }
 
-  // DELETE = remove image
   if (req.method === "DELETE") {
-    const body = req.body && typeof req.body === "object" ? req.body : {};
-    const id = body.id;
-    if (!id) {
+    const body = parseBody(req);
+    const id = typeof body.id === "string" ? body.id : "";
+    if (!UUID_RE.test(id)) {
       sendJson(res, 400, { error: "Missing image id" });
       return;
     }
-
     const result = await supabaseFetch(
       "/rest/v1/telegram_images?id=eq." + encodeURIComponent(id) + "&telegram_id=eq." + telegramId,
       { method: "DELETE" }
     );
-
     if (!result.ok) {
       sendJson(res, 502, { error: "Could not delete image" });
       return;
     }
-
     sendJson(res, 200, { ok: true });
     return;
   }

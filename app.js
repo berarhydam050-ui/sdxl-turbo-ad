@@ -3,7 +3,7 @@
   function renderRefs() {
     var thumbs = document.getElementById("ref-thumbs"), clearBtn = document.getElementById("ref-clear");
     if (!thumbs) return;
-    thumbs.innerHTML = "";
+    thumbs.replaceChildren();
     refImages.forEach(function (dataUrl, i) {
       var wrap = document.createElement("div"); wrap.className = "ref-thumb";
       var img = document.createElement("img"); img.src = dataUrl; img.alt = "ref " + i;
@@ -114,13 +114,21 @@
       var grid = document.getElementById("grid"), empty = document.getElementById("empty");
       if (!grid) return;
       // API returns { images: [...] } — not items
-      var items = (d && d.images) || (d && d.items) || [];
-      grid.innerHTML = "";
+      var items = (d && d.images) || [];
+      grid.replaceChildren();
       if (empty) empty.style.display = items.length ? "none" : "block";
       items.forEach(function (it) {
+        if (!it || !it.url || it.url.indexOf("https://") !== 0) return;
         var card = document.createElement("div"); card.className = "g-card";
-        var meta = (it.prompt || "").slice(0, 40);
-        card.innerHTML = "<img src=\"" + (it.url || "") + "\" alt=\"\"><div class=\"g-meta\">" + meta + "</div>";
+        var img = document.createElement("img");
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        img.src = it.url;
+        var meta = document.createElement("div");
+        meta.className = "g-meta";
+        meta.textContent = (it.prompt || "").slice(0, 40);
+        card.appendChild(img);
+        card.appendChild(meta);
         grid.appendChild(card);
       });
     }).catch(function () {});
@@ -134,31 +142,46 @@
       document.getElementById("stat-today-meta").textContent = (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
       document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");
       document.getElementById("stat-all-meta").textContent = (d.all_time && d.all_time.images || 0) + " images · " + (d.all_time && d.all_time.cold_starts || 0) + " cold";
-      var chart = document.getElementById("cost-chart"); chart.innerHTML = "";
+      var chart = document.getElementById("cost-chart"); chart.replaceChildren();
       var recent = (d.recent || []).filter(function (r) { return r.status === "done" && r.estimated_usd != null; }).slice(0, 30).reverse();
-      if (!recent.length) { chart.innerHTML = "<div style=\"color:#a39e90;margin:auto\">Generate images to see the chart</div>"; }
+      if (!recent.length) {
+        var emptyChart = document.createElement("div");
+        emptyChart.className = "chart-empty";
+        emptyChart.textContent = "Generate images to see the chart";
+        chart.appendChild(emptyChart);
+      }
       else {
         var max = Math.max.apply(null, recent.map(function (r) { return Number(r.estimated_usd) || 0; })) || 0.01;
         recent.forEach(function (r) {
           var h = Math.max(4, Math.round((Number(r.estimated_usd) || 0) / max * 120));
           var bar = document.createElement("div");
-          bar.style.cssText = "width:18px;min-width:18px;height:" + h + "px;background:#e85d04;border-radius:4px 4px 0 0";
+          bar.className = "cost-bar";
+          bar.style.height = h + "px";
           bar.title = "$" + Number(r.estimated_usd).toFixed(6);
           chart.appendChild(bar);
         });
       }
-      var tbody = document.getElementById("cost-tbody"); tbody.innerHTML = "";
+      var tbody = document.getElementById("cost-tbody"); tbody.replaceChildren();
       (d.recent || []).forEach(function (r) {
         var tr = document.createElement("tr");
         var when = r.started_at ? new Date(r.started_at).toLocaleString() : "—";
-        tr.innerHTML = "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + when + "</td>" +
-          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.telegram_id || "") + "</td>" +
-          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.duration_sec != null ? r.duration_sec : "—") + "</td>" +
-          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27;color:#e85d04\">" + (r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "—") + "</td>" +
-          "<td style=\"padding:8px 6px;border-bottom:1px solid #2c2e27\">" + (r.cold_start ? "COLD" : (r.status || "")) + "</td>";
+        [when, r.telegram_id || "", r.duration_sec != null ? r.duration_sec : "—", r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "—", r.cold_start ? "COLD" : (r.status || "")].forEach(function (value, index) {
+          var td = document.createElement("td");
+          if (index === 3) td.className = "cost-usd";
+          td.textContent = value;
+          tr.appendChild(td);
+        });
         tbody.appendChild(tr);
       });
-      if (!(d.recent || []).length) tbody.innerHTML = "<tr><td colspan=\"5\" style=\"color:#a39e90;text-align:center;padding:12px\">No data yet</td></tr>";
+      if (!(d.recent || []).length) {
+        var trEmpty = document.createElement("tr");
+        var tdEmpty = document.createElement("td");
+        tdEmpty.colSpan = 5;
+        tdEmpty.className = "cost-empty";
+        tdEmpty.textContent = "No data yet";
+        trEmpty.appendChild(tdEmpty);
+        tbody.appendChild(trEmpty);
+      }
     }).catch(function () {});
   }
   document.getElementById("btn-generate").onclick = function () {
@@ -194,14 +217,15 @@
         }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
         var jobId = x.d.job_id;
-        if (!jobId) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
+        var jobToken = x.d.job_token;
+        if (!jobId || !jobToken) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
         setStatus("Generating… (cold start can take 1–3 min)");
         var tries = 0;
         var finished = false;
         function poll() {
           if (finished) return;
           tries++;
-          fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: authHeaders(initData) })
+          fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: Object.assign(authHeaders(initData), { "X-Job-Token": jobToken }) })
             .then(function (r) {
               // allow up to ~6 minutes for cold L4 wake + gen
               if (r.status === 204) {
@@ -296,10 +320,23 @@
     b.onclick = function () {
       var initData = readLaunchData();
       if (!initData) return;
-      fetch("/api/create-invoice", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack: b.dataset.pack }) })
+      fetch("/api/create-invoice", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify({ pack_id: b.dataset.pack }) })
         .then(function (r) { return r.json(); }).then(function (d) {
-          if (d && d.invoice_url && window.Telegram && window.Telegram.WebApp) window.Telegram.WebApp.openInvoice(d.invoice_url);
-          else toast((d && d.error) || "Could not start payment");
+          var tg = window.Telegram && window.Telegram.WebApp;
+          if (!(d && d.invoice_url && tg && tg.openInvoice)) { toast((d && d.error) || "Could not start payment"); return; }
+          tg.openInvoice(d.invoice_url, function (status) {
+            if (status !== "paid") { if (status && status !== "cancelled") toast("Payment not completed"); return; }
+            fetch("/api/confirm-payment", {
+              method: "POST",
+              headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
+              body: JSON.stringify({ pack_id: d.pack_id, payload: d.payload, status: "paid" })
+            }).then(function (r) { return r.json(); }).then(function (paid) {
+              if (paid && paid.balance != null) showCredits(paid.balance);
+              else loadCredits();
+              if (paid && paid.error) toast(paid.error);
+              else toast(paid && paid.already ? "Payment already added" : "Credits added");
+            }).catch(function () { toast("Payment received. Refresh credits in a moment."); });
+          });
         }).catch(function () { toast("Payment error"); });
     };
   });

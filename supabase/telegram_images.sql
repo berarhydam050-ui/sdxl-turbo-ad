@@ -14,4 +14,6 @@ create index if not exists telegram_images_telegram_id_idx
 create index if not exists telegram_images_created_at_idx 
   on public.telegram_images(created_at desc);
 
--- No RLS needed because we only access via service_role from the backend
+alter table public.telegram_images enable row level security;
+revoke all on table public.telegram_images from public, anon, authenticated;
+grant select, insert, update, delete on table public.telegram_images to service_role;

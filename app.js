@@ -100,7 +100,8 @@
       if (d && d.balance != null) showCredits(d.balance);
       if (d && d.unlimited) {
         var t = document.getElementById("tab-costs");
-        if (t) t.hidden = false;\n        // Hide packs for unlimited users
+        if (t) t.hidden = false;
+        // Hide packs for unlimited users
         var packs = document.getElementById("packs");
         if (packs) packs.hidden = true;
       }

@@ -194,19 +194,40 @@ create policy "Users can delete own images"
   on public.images for delete
   using (auth.uid() = user_id);
 
--- Storage bucket (run in Storage or via SQL)
--- insert into storage.buckets (id, name, public) values ('creations', 'creations', true)
--- on conflict do nothing;
+-- ============================================================
+-- 3. Storage bucket for generated images (CRITICAL for image display)
+-- ============================================================
+-- Create the public bucket if it does not exist
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'creations',
+  'creations',
+  true,  -- MUST be public so <img src=".../public/creations/..."> works
+  10485760,  -- 10 MB
+  array['image/png', 'image/jpeg', 'image/webp']
+)
+on conflict (id) do update
+set public = true;
 
--- Storage policies (run after creating the bucket)
--- create policy "Users can upload own creations"
---   on storage.objects for insert
---   with check (bucket_id = 'creations' and auth.uid()::text = (storage.foldername(name))[1]);
+-- Allow anyone to view (read) objects in the creations bucket
+drop policy if exists "Anyone can view creations" on storage.objects;
+create policy "Anyone can view creations"
+  on storage.objects for select
+  using (bucket_id = 'creations');
 
--- create policy "Anyone can view creations"
---   on storage.objects for select
---   using (bucket_id = 'creations');
+-- Allow service_role (and authenticated if needed) to upload
+-- Service role bypasses RLS, but this helps if you ever upload from client
+drop policy if exists "Service can upload creations" on storage.objects;
+create policy "Service can upload creations"
+  on storage.objects for insert
+  with check (bucket_id = 'creations');
 
--- create policy "Users can delete own creations"
---   on storage.objects for delete
---   using (bucket_id = 'creations' and auth.uid()::text = (storage.foldername(name))[1]);
+drop policy if exists "Service can update creations" on storage.objects;
+create policy "Service can update creations"
+  on storage.objects for update
+  using (bucket_id = 'creations');
+
+drop policy if exists "Service can delete creations" on storage.objects;
+create policy "Service can delete creations"
+  on storage.objects for delete
+  using (bucket_id = 'creations');

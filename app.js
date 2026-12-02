@@ -352,32 +352,46 @@
     if (!initData) { showGate(true); return; }
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
-    if (typeof window.show_12397152 !== "function") {
-      toast("Ad is not ready. Reopen the app from the bot.");
-      return;
-    }
-    var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
-    ymid = String(ymid).replace(/[^A-Za-z0-9_-]/g, "");
     freeBtn.disabled = true;
-    function start() {
-      pendingTier = "free";
-      pendingYmid = ymid;
-      document.getElementById("btn-generate").click();
-      freeBtn.disabled = false;
+    function whenAdReady(done) {
+      var tries = 0;
+      (function tick() {
+        if (typeof window.show_12397152 === "function") { done(); return; }
+        if (++tries > 25) {
+          freeBtn.disabled = false;
+          toast("Ad couldn't load. Close the app and open it again.");
+          return;
+        }
+        setTimeout(tick, 200);
+      })();
     }
-    function fail(msg) {
-      pendingTier = "paid";
-      pendingYmid = "";
-      freeBtn.disabled = false;
-      toast(msg || "Ad was not completed");
-    }
-    try {
-      var shown = window.show_12397152({ type: "pop", ymid: ymid, requestVar: ymid });
-      if (shown && typeof shown.then === "function") shown.then(start).catch(function () { fail("Ad closed"); });
-      else start();
-    } catch (e) {
-      fail("Could not open the ad");
-    }
+    whenAdReady(function () {
+      var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+      ymid = String(ymid).replace(/[^A-Za-z0-9_-]/g, "");
+      function start() {
+        pendingTier = "free";
+        pendingYmid = ymid;
+        document.getElementById("btn-generate").click();
+        freeBtn.disabled = false;
+      }
+      function fail(msg) {
+        pendingTier = "paid";
+        pendingYmid = "";
+        freeBtn.disabled = false;
+        toast(msg || "Ad was not completed");
+      }
+      try {
+        var opts = { ymid: ymid, requestVar: ymid };
+        var pre = window.show_12397152({ type: "preload", ymid: ymid, requestVar: ymid });
+        var shown = (pre && typeof pre.then === "function")
+          ? pre.then(function () { return window.show_12397152(opts); })
+          : window.show_12397152(opts);
+        if (shown && typeof shown.then === "function") shown.then(start).catch(function () { fail("Ad was not completed"); });
+        else start();
+      } catch (e) {
+        fail("Could not open the ad");
+      }
+    });
   };
   function boot() {
     var tg = tgApp();

@@ -17,7 +17,8 @@ MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
 # Cost guards
 MAX_PENDING = 40
 WAKE_MAX = 8
-NUM_INFERENCE_STEPS = 50  # quality steps kept
+NUM_INFERENCE_STEPS = 50  # paid quality steps
+FREE_STEPS = 4
 MAX_REF_IMAGES = 10
 FINAL_PROMPT_MAX = 1600
 
@@ -219,7 +220,7 @@ def cache_weights() -> str:
 
 
 # GPU fallback for cards that fit Klein Base. scaledown_window=2 stops billing
-# almost as soon as the image is done. Steps stay at 50.
+# almost as soon as the image is done. Paid jobs stay at 50 steps; ad jobs use 4.
 @app.cls(
     image=image,
     gpu=["L40S", "A100-40GB", "A100-80GB"],
@@ -278,6 +279,7 @@ class Flux3Klein:
         width: int,
         height: int,
         ref_b64: Optional[List[str]] = None,
+        num_steps: int = NUM_INFERENCE_STEPS,
     ) -> bytes:
         import torch
 
@@ -289,7 +291,7 @@ class Flux3Klein:
         generator = torch.Generator(device="cuda")
         generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
 
-        steps = 1 if prompt == "warmup" else NUM_INFERENCE_STEPS
+        steps = 1 if prompt == "warmup" else int(num_steps)
         ref_images = decode_ref_images(ref_b64) if ref_b64 else None
 
         kwargs = dict(
@@ -336,10 +338,13 @@ class Flux3Klein:
         width: int,
         height: int,
         ref_b64: Optional[List[str]] = None,
+        num_steps: int = NUM_INFERENCE_STEPS,
     ) -> None:
         t0 = time.perf_counter()
         try:
-            png_bytes = self._png(prompt, width, height, ref_b64)
+            if int(num_steps) not in (FREE_STEPS, NUM_INFERENCE_STEPS):
+                num_steps = NUM_INFERENCE_STEPS
+            png_bytes = self._png(prompt, width, height, ref_b64, num_steps)
             t_gen = time.perf_counter() - t0
             store[job_id] = {
                 "ok": True,
@@ -350,7 +355,7 @@ class Flux3Klein:
             n_ref = len(ref_b64) if ref_b64 else 0
             print(
                 f"[job {job_id[:8]}] generate={t_gen:.2f}s  total={t_total:.2f}s  "
-                f"size={width}x{height}  refs={n_ref}  steps={NUM_INFERENCE_STEPS}"
+                f"size={width}x{height}  refs={n_ref}  steps={num_steps}"
             )
         except Exception as e:
             store[job_id] = {"ok": False, "created_at": time.time()}
@@ -366,7 +371,7 @@ class Flux3Klein:
         height: int,
         ref_b64: Optional[List[str]] = None,
     ) -> bytes:
-        return self._png(prompt, width, height, ref_b64)
+        return self._png(prompt, width, height, ref_b64, NUM_INFERENCE_STEPS)
 
 
 @app.function(image=image, scaledown_window=2, max_containers=8)
@@ -387,6 +392,13 @@ def submit(body: dict):
     if style not in STYLES or ratio not in SIZES:
         return JSONResponse({"error": "Style or ratio is not supported"}, status_code=400)
 
+    try:
+        num_steps = int(body.get("steps", NUM_INFERENCE_STEPS))
+    except (TypeError, ValueError):
+        num_steps = 0
+    if num_steps not in (FREE_STEPS, NUM_INFERENCE_STEPS):
+        return JSONResponse({"error": "Steps must be 4 or 50"}, status_code=400)
+
     if pending_count() >= MAX_PENDING:
         return JSONResponse({"error": "Too many pending jobs. Try again shortly."}, status_code=429)
 
@@ -403,7 +415,7 @@ def submit(body: dict):
     job_id = str(uuid.uuid4())
     stats["pending"] = pending_count() + 1
 
-    Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64)
+    Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)
 
     return JSONResponse({"job_id": job_id})
 
@@ -442,5 +454,4 @@ def result(job_id: str = ""):
         return JSONResponse({"error": "Corrupt image data"}, status_code=500)
 
     # Intentionally keep the entry so retries can still fetch the image.
-    # (Previously we deleted here, which caused intermittent blank results.)
     return Response(content=png_bytes, media_type="image/png")

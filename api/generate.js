@@ -2,6 +2,7 @@
 
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
+const ads = require("../lib/ads");
 const { sendJson, guard } = require("../lib/http");
 const { jobToken } = require("../lib/jobs");
 const { isOwner } = require("../lib/owners");
@@ -107,6 +108,8 @@ module.exports = async function handler(req, res) {
   const style = STYLES.has(body.style) ? body.style : "none";
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
   const refs = refImages(body.images);
+  const tier = body.tier === "free" ? "free" : "paid";
+  const ymid = typeof body.ymid === "string" ? body.ymid.trim() : "";
   if (refs.error) {
     sendJson(res, 400, { error: refs.error });
     return;
@@ -117,19 +120,42 @@ module.exports = async function handler(req, res) {
   }
 
   let wallet;
-  try {
-    wallet = await credits.spend(user.id);
-  } catch (error) {
-    if (error.code === "insufficient") {
-      sendJson(res, 402, { error: "Not enough credits." });
+  if (tier === "free") {
+    if (!process.env.MONETAG_POSTBACK_SECRET) {
+      sendJson(res, 503, { error: "Free ads are not configured yet." });
       return;
     }
-    sendJson(res, 502, { error: "Could not check credits" });
-    return;
+    if (!ads.YMID_RE.test(ymid)) {
+      sendJson(res, 400, { error: "Watch the ad first." });
+      return;
+    }
+    const claimed = await ads.claimWithWait(ymid, user.id);
+    if (!claimed) {
+      sendJson(res, 402, { error: "Ad reward was not confirmed. Finish the ad, then try again." });
+      return;
+    }
+    wallet = await credits.readWallet(user.id);
+  } else {
+    try {
+      wallet = await credits.spend(user.id);
+    } catch (error) {
+      if (error.code === "insufficient") {
+        sendJson(res, 402, { error: "Not enough credits." });
+        return;
+      }
+      sendJson(res, 502, { error: "Could not check credits" });
+      return;
+    }
   }
 
-  const payloadBody = { prompt: prompt, style: style, ratio: ratio };
+  const steps = tier === "free" ? 4 : 50;
+  const payloadBody = { prompt: prompt, style: style, ratio: ratio, steps: steps };
   if (refs.images) payloadBody.images = refs.images;
+
+  async function undo() {
+    if (tier === "free") await ads.release(ymid);
+    else await credits.refund(user.id).catch(function () {});
+  }
 
   let upstream;
   try {
@@ -144,7 +170,7 @@ module.exports = async function handler(req, res) {
       signal: AbortSignal.timeout(120000)
     });
   } catch (error) {
-    await credits.refund(user.id).catch(function () {});
+    await undo();
     sendJson(res, 502, { error: "Could not reach the image service" });
     return;
   }
@@ -153,20 +179,20 @@ module.exports = async function handler(req, res) {
   try {
     payload = await upstream.json();
   } catch (error) {
-    await credits.refund(user.id).catch(function () {});
+    await undo();
     sendJson(res, 502, { error: "Image service returned an invalid response" });
     return;
   }
 
   if (!upstream.ok || !payload || typeof payload.job_id !== "string") {
-    await credits.refund(user.id).catch(function () {});
+    await undo();
     sendJson(res, 502, { error: "Generation failed" });
     return;
   }
 
   const jobId = payload.job_id;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(jobId)) {
-    await credits.refund(user.id).catch(function () {});
+    await undo();
     sendJson(res, 502, { error: "Generation failed" });
     return;
   }
@@ -177,7 +203,9 @@ module.exports = async function handler(req, res) {
     job_token: jobToken(jobId, user.id),
     balance: wallet.balance,
     images_left: wallet.images_left,
-    cost: wallet.cost,
-    unlimited: wallet.unlimited === true
+    cost: tier === "free" ? 0 : wallet.cost,
+    unlimited: wallet.unlimited === true,
+    tier: tier,
+    steps: steps
   });
 };

@@ -6,6 +6,7 @@
   <title>Stillframe</title>
   <script src="/boot.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="https://libtl.com/sdk.js" data-zone="12397152" data-sdk="show_12397152" defer></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -54,8 +55,9 @@
         <button type="button" class="chip" data-ratio="9:16">9:16</button>
         <button type="button" class="chip" data-ratio="16:9">16:9</button>
       </div>
-      <p class="hint">Each image costs 5 credits · FLUX 3 Klein · 50 steps · L4 GPU</p>
-      <button class="btn" id="btn-generate" type="button">Generate Image</button>
+      <p class="hint">Free: watch an ad for a 4-step image. Paid: 5 credits for 50 steps.</p>
+      <button class="btn" id="btn-generate" type="button">Generate · 50 steps</button>
+      <button class="btn secondary" id="btn-free" type="button">Watch ad · free 4 steps</button>
       <div class="packs" id="packs" hidden>
         <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
         <button class="btn secondary" type="button" data-pack="pack_150">150 credits · 120 Stars</button>

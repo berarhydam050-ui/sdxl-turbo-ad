@@ -1,5 +1,6 @@
 (function () {
   var currentImageUrl = "", currentPrompt = "", selectedStyle = "none", selectedRatio = "1:1", refImages = [];
+  var pendingTier = "paid", pendingYmid = "";
   function renderRefs() {
     var thumbs = document.getElementById("ref-thumbs"), clearBtn = document.getElementById("ref-clear");
     if (!thumbs) return;
@@ -189,6 +190,10 @@
     if (!initData) { showGate(true); return; }
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
+    var tier = pendingTier === "free" ? "free" : "paid";
+    var ymid = pendingYmid;
+    pendingTier = "paid";
+    pendingYmid = "";
     var btn = document.getElementById("btn-generate");
     btn.disabled = true;
     // reset preview while generating
@@ -199,7 +204,8 @@
     if (resultImg) { resultImg.hidden = true; resultImg.removeAttribute("src"); }
     if (ph) ph.hidden = false;
     setStatus("Submitting…");
-    var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio };
+    var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio, tier: tier };
+    if (tier === "free") body.ymid = ymid;
     if (refImages.length) body.images = refImages;
     fetch("/api/generate", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify(body) })
       .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
@@ -340,6 +346,39 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
+  var freeBtn = document.getElementById("btn-free");
+  if (freeBtn) freeBtn.onclick = function () {
+    var initData = readLaunchData();
+    if (!initData) { showGate(true); return; }
+    var prompt = document.getElementById("prompt").value.trim();
+    if (!prompt) { setStatus("Enter a prompt", "err"); return; }
+    if (typeof window.show_12397152 !== "function") {
+      toast("Ad is not ready. Reopen the app from the bot.");
+      return;
+    }
+    var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+    ymid = String(ymid).replace(/[^A-Za-z0-9_-]/g, "");
+    freeBtn.disabled = true;
+    function start() {
+      pendingTier = "free";
+      pendingYmid = ymid;
+      document.getElementById("btn-generate").click();
+      freeBtn.disabled = false;
+    }
+    function fail(msg) {
+      pendingTier = "paid";
+      pendingYmid = "";
+      freeBtn.disabled = false;
+      toast(msg || "Ad was not completed");
+    }
+    try {
+      var shown = window.show_12397152({ type: "pop", ymid: ymid, requestVar: ymid });
+      if (shown && typeof shown.then === "function") shown.then(start).catch(function () { fail("Ad closed"); });
+      else start();
+    } catch (e) {
+      fail("Could not open the ad");
+    }
+  };
   function boot() {
     var tg = tgApp();
     if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }

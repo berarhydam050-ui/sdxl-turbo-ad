@@ -328,8 +328,8 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
-  // Rewarded interstitial. No "pop": that opens an outside site and Monetag does not pay.
-  // No "end": that is not a real Monetag call, so the view never hits the monitor.
+  // In-app rewarded ad (type "end"). Do not use "pop": that opens an outside site
+  // and Monetag does not count it as a full view.
   var AD_PLACEMENT = "use-bot";
   var PENDING_KEY = "sf_pending_ad";
   var SEE_FULL = "See the full ad";
@@ -476,7 +476,7 @@
       unlockAfterFullAd(ymid, initData);
     }
     try {
-      var shown = show({ ymid: ymid, requestVar: AD_PLACEMENT });
+      var shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT });
       if (!shown || typeof shown.then !== "function") {
         done(null);
         return;

@@ -62,6 +62,9 @@
     },
     "api/telegram-webhook.js": {
       "maxDuration": 20
+    },
+    "api/ad-sdk.js": {
+      "maxDuration": 15
     }
   }
 }

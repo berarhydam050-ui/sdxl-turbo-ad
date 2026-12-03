@@ -64,7 +64,6 @@
   function showCredits(n) {
     var el = document.getElementById("credits");
     if (el) el.textContent = (n !== undefined && n !== null) ? n : "—";
-    // Show purchase packs when user has fewer than 5 credits (not enough for one image)
     var packs = document.getElementById("packs");
     if (packs) {
       var balance = Number(n);
@@ -74,7 +73,6 @@
   function showGate(on) {
     var gate = document.getElementById("gate");
     if (gate) gate.hidden = !on;
-    // Do not force-hide packs here; showCredits controls them based on balance
   }
   document.querySelectorAll("#styles .chip").forEach(function (chip) {
     chip.onclick = function () { document.querySelectorAll("#styles .chip").forEach(function (c) { c.classList.remove("on"); }); chip.classList.add("on"); selectedStyle = chip.dataset.style; };
@@ -102,7 +100,6 @@
       if (d && d.unlimited) {
         var t = document.getElementById("tab-costs");
         if (t) t.hidden = false;
-        // Hide packs for unlimited users
         var packs = document.getElementById("packs");
         if (packs) packs.hidden = true;
       }
@@ -114,7 +111,6 @@
     fetch("/api/gallery", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       var grid = document.getElementById("grid"), empty = document.getElementById("empty");
       if (!grid) return;
-      // API returns { images: [...] } — not items
       var items = (d && d.images) || [];
       grid.replaceChildren();
       if (empty) empty.style.display = items.length ? "none" : "block";
@@ -196,7 +192,6 @@
     pendingYmid = "";
     var btn = document.getElementById("btn-generate");
     btn.disabled = true;
-    // reset preview while generating
     var after = document.getElementById("after-actions");
     if (after) after.hidden = true;
     var ph = document.getElementById("ph");
@@ -214,7 +209,6 @@
           setStatus((x.d && x.d.error) || "Failed", "err");
           btn.disabled = false;
           if (x.d && x.d.balance != null) showCredits(x.d.balance);
-          // Show packs on insufficient credits
           if (x.d && (x.d.error || "").indexOf("credits") !== -1) {
             var packs = document.getElementById("packs");
             if (packs) packs.hidden = false;
@@ -233,7 +227,6 @@
           tries++;
           fetch("/api/result?job_id=" + encodeURIComponent(jobId), { headers: Object.assign(authHeaders(initData), { "X-Job-Token": jobToken }) })
             .then(function (r) {
-              // allow up to ~6 minutes for cold L4 wake + gen
               if (r.status === 204) {
                 if (tries < 180) setTimeout(poll, 2000);
                 else { finished = true; setStatus("Timed out — try again", "err"); btn.disabled = false; }
@@ -242,7 +235,6 @@
               return r.json().then(function (d) {
                 return { status: r.status, ok: r.ok, d: d };
               }).catch(function () {
-                // Non-JSON body (rare) — keep polling while tries remain
                 return { status: r.status, ok: false, d: null, parseError: true };
               });
             })
@@ -254,9 +246,6 @@
                 return;
               }
               if (!x.ok) {
-                // Real failure from server (generation failed, store failed, etc.)
-                // For transient "Could not store" we can keep polling a few more times
-                // because the image is still in Modal now.
                 var errMsg = (x.d && x.d.error) || "Failed";
                 if (errMsg.indexOf("Could not store") !== -1 && tries < 180) {
                   setTimeout(poll, 2500);
@@ -268,7 +257,6 @@
                 if (x.d && x.d.balance != null) showCredits(x.d.balance);
                 return;
               }
-              // Success
               finished = true;
               currentImageUrl = x.d.url;
               currentPrompt = prompt;
@@ -283,15 +271,12 @@
                   };
                   resultImg.onerror = function () {
                     if (loadAttempts < 3) {
-                      // Retry after a short delay (Supabase CDN sometimes needs a moment)
                       setTimeout(tryLoad, 800 * loadAttempts);
                     } else {
                       setStatus("Image URL failed to load — try Download or regenerate", "err");
-                      // Keep the download button available even if preview fails
                       if (after) after.hidden = false;
                     }
                   };
-                  // Cache-bust on retries
                   var url = x.d.url + (loadAttempts > 1 ? (x.d.url.indexOf("?") === -1 ? "?" : "&") + "t=" + Date.now() : "");
                   resultImg.src = url;
                   resultImg.hidden = false;
@@ -314,7 +299,6 @@
   document.getElementById("btn-download").onclick = function () {
     if (!currentImageUrl) return;
     var initData = readLaunchData();
-    // save to gallery via POST /api/gallery (not /api/save)
     fetch("/api/gallery", {
       method: "POST",
       headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
@@ -346,21 +330,30 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
+  // ===== IMPROVED REWARDED AD FLOW =====
   var AD_PLACEMENT = "use-bot";
   var PENDING_KEY = "sf_pending_ad";
   var confirmBusy = false;
   var preloadedYmid = "";
+
   function newYmid() {
-    var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+    var ymid = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
     return String(ymid).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
   }
-  function showAd() { return typeof window.show_12397152 === "function" ? window.show_12397152 : null; }
+
+  function showAd() {
+    return typeof window.show_12397152 === "function" ? window.show_12397152 : null;
+  }
+
   function ensureTelegram() {
     var tg = tgApp();
     if (!tg) return null;
     try { tg.ready(); tg.expand(); } catch (e) {}
     return tg;
   }
+
   function preloadAd(ymid) {
     var show = showAd();
     if (!show || !ymid) return;
@@ -370,25 +363,36 @@
       if (pending && typeof pending.catch === "function") pending.catch(function () {});
     } catch (e) {}
   }
+
   function savePending(ymid, prompt) {
     try {
       sessionStorage.setItem(PENDING_KEY, JSON.stringify({
-        ymid: ymid, prompt: prompt, style: selectedStyle, ratio: selectedRatio, ts: Date.now()
+        ymid: ymid,
+        prompt: prompt,
+        style: selectedStyle,
+        ratio: selectedRatio,
+        ts: Date.now()
       }));
     } catch (e) {}
   }
+
   function clearPending() {
     try { sessionStorage.removeItem(PENDING_KEY); } catch (e) {}
   }
+
   function readPending() {
     try {
       var raw = sessionStorage.getItem(PENDING_KEY);
       if (!raw) return null;
       var data = JSON.parse(raw);
-      if (!data || !data.ymid || Date.now() - Number(data.ts || 0) > 10 * 60 * 1000) { clearPending(); return null; }
+      if (!data || !data.ymid || Date.now() - Number(data.ts || 0) > 10 * 60 * 1000) {
+        clearPending();
+        return null;
+      }
       return data;
     } catch (e) { return null; }
   }
+
   function pollReward(ymid, initData) {
     var tries = 0;
     return new Promise(function (resolve) {
@@ -398,25 +402,33 @@
           .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
           .then(function (x) {
             var status = x.ok && x.d && x.d.status;
-            if (status === "valued" || status === "non_valued" || status === "used") { resolve(status); return; }
-            if (tries >= 12) { resolve("missing"); return; }
+            if (status === "valued" || status === "non_valued" || status === "used") {
+              resolve(status);
+              return;
+            }
+            if (tries >= 20) {
+              resolve("missing");
+              return;
+            }
             setTimeout(tick, 1000);
           })
           .catch(function () {
-            if (tries >= 12) resolve("missing");
+            if (tries >= 20) resolve("missing");
             else setTimeout(tick, 1000);
           });
       }
       tick();
     });
   }
+
   function finishReward(ymid, initData, sdkValued) {
     if (confirmBusy) return;
     confirmBusy = true;
     document.title = "Stillframe";
     var freeBtn = document.getElementById("btn-free");
     if (freeBtn) freeBtn.disabled = true;
-    setStatus("Confirming the ad…");
+    setStatus("Confirming the ad with Monetag…");
+
     pollReward(ymid, initData).then(function (status) {
       if (status === "valued") {
         var pending = readPending();
@@ -434,50 +446,64 @@
         document.getElementById("btn-generate").click();
         return;
       }
+
       confirmBusy = false;
       if (freeBtn) freeBtn.disabled = false;
       pendingTier = "paid";
       pendingYmid = "";
+
       if (status === "used") {
         clearPending();
-        setStatus("That ad was already used.", "err");
-        return;
-      }
-      if (status === "non_valued" || !sdkValued) {
-        clearPending();
-        setStatus("That was an offer page, not a completed ad. Close it with X. Do not sign up.", "err");
-        toast("Close the signup page. It does not unlock the bot.");
+        setStatus("That ad was already used. Try watching a new one.", "err");
         preloadAd(newYmid());
         return;
       }
+
+      if (status === "non_valued" || !sdkValued) {
+        clearPending();
+        setStatus("Monetag did not count this view (offer page / incomplete). Close with ✕ and try again.", "err");
+        toast("Close the signup page with X. Do not register. Then tap the button again.");
+        preloadAd(newYmid());
+        return;
+      }
+
       clearPending();
-      document.title = "Stillframe";
-      setStatus("Monetag did not pay for that view, so the bot stays locked.", "err");
+      setStatus("Monetag did not confirm payment yet. Wait a few seconds and try the ad button again.", "err");
+      toast("Sometimes Monetag is slow. Wait 5–10 s then try again.");
       preloadAd(newYmid());
     });
   }
+
   var freeBtn = document.getElementById("btn-free");
   if (freeBtn) freeBtn.onclick = function () {
     var initData = readLaunchData();
     if (!initData) { showGate(true); return; }
+
     var prompt = document.getElementById("prompt").value.trim();
-    if (!prompt) { setStatus("Enter a prompt", "err"); return; }
+    if (!prompt) { setStatus("Enter a prompt first", "err"); return; }
+
     ensureTelegram();
     document.title = "Stillframe";
+
     if (window.__adSdkError) {
-      toast("Ad script was blocked. Close the app and open it again.");
+      toast("Ad script was blocked. Close the mini-app completely and open it again from the bot menu.");
       return;
     }
+
     var show = showAd();
     if (!show) {
-      toast(window.__adSdkLoaded ? "Ad zone did not start. Use the main Monetag zone." : "Ad is still loading. Wait a second and tap again.");
+      toast(window.__adSdkLoaded
+        ? "Ad zone not ready. Wait 2 seconds and try again."
+        : "Ad is still loading. Wait a second and tap again.");
       return;
     }
+
     var ymid = preloadedYmid || newYmid();
     preloadedYmid = "";
     savePending(ymid, prompt);
     freeBtn.disabled = true;
-    setStatus("Opening the ad…");
+    setStatus("Opening rewarded ad…");
+
     var settled = false;
     function done(result) {
       if (settled) return;
@@ -486,13 +512,14 @@
       var valued = !!(result && result.reward_event_type === "valued");
       finishReward(ymid, initData, valued);
     }
+
     setTimeout(function () {
       if (settled) return;
       freeBtn.disabled = false;
       document.title = "Stillframe";
-    }, 12000);
+    }, 15000);
+
     try {
-      // In-app rewarded interstitial. "pop" would open the advertiser site with no ad.
       var shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT });
       if (!shown || typeof shown.then !== "function") {
         done(null);
@@ -503,28 +530,43 @@
       done(null);
     }
   };
+
   function boot() {
     document.title = "Stillframe";
     ensureTelegram();
     loadCredits();
+
     var timer = setInterval(function () {
-      if (ensureTelegram() && readLaunchData()) { clearInterval(timer); loadCredits(); }
+      if (ensureTelegram() && readLaunchData()) {
+        clearInterval(timer);
+        loadCredits();
+      }
     }, 400);
-    setTimeout(function () { clearInterval(timer); if (!readLaunchData()) showGate(true); }, 2500);
+    setTimeout(function () {
+      clearInterval(timer);
+      if (!readLaunchData()) showGate(true);
+    }, 2500);
+
     setTimeout(function () {
       var started = Date.now();
       var preloadTimer = setInterval(function () {
         ensureTelegram();
-        if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
-        else if (Date.now() - started > 8000) clearInterval(preloadTimer);
+        if (showAd()) {
+          clearInterval(preloadTimer);
+          preloadAd(newYmid());
+        } else if (Date.now() - started > 10000) {
+          clearInterval(preloadTimer);
+        }
       }, 400);
-    }, 2500);
+    }, 2000);
+
     setTimeout(function () {
       var pending = readPending();
       var initData = readLaunchData();
       if (!pending || !initData) return;
+
       var age = Date.now() - Number(pending.ts || 0);
-      if (age > 90000) {
+      if (age > 120000) {
         fetch("/api/ad-status?ymid=" + encodeURIComponent(pending.ymid), { headers: authHeaders(initData) })
           .then(function (r) { return r.json(); })
           .then(function (d) {
@@ -535,7 +577,8 @@
         return;
       }
       finishReward(pending.ymid, initData, true);
-    }, 400);
+    }, 600);
   }
+
   boot();
 })();

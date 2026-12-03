@@ -347,6 +347,8 @@
     };
   });
   var AD_PLACEMENT = "use-bot";
+  var PENDING_KEY = "sf_pending_ad";
+  var confirmBusy = false;
   var preloadedYmid = "";
   function newYmid() {
     var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
@@ -368,7 +370,89 @@
       if (pending && typeof pending.catch === "function") pending.catch(function () {});
     } catch (e) {}
   }
-  var FULL_AD = "Watch the full ad to use the bot.";
+  function savePending(ymid, prompt) {
+    try {
+      sessionStorage.setItem(PENDING_KEY, JSON.stringify({
+        ymid: ymid, prompt: prompt, style: selectedStyle, ratio: selectedRatio, ts: Date.now()
+      }));
+    } catch (e) {}
+  }
+  function clearPending() {
+    try { sessionStorage.removeItem(PENDING_KEY); } catch (e) {}
+  }
+  function readPending() {
+    try {
+      var raw = sessionStorage.getItem(PENDING_KEY);
+      if (!raw) return null;
+      var data = JSON.parse(raw);
+      if (!data || !data.ymid || Date.now() - Number(data.ts || 0) > 10 * 60 * 1000) { clearPending(); return null; }
+      return data;
+    } catch (e) { return null; }
+  }
+  function pollReward(ymid, initData) {
+    var tries = 0;
+    return new Promise(function (resolve) {
+      function tick() {
+        tries++;
+        fetch("/api/ad-status?ymid=" + encodeURIComponent(ymid), { headers: authHeaders(initData) })
+          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
+          .then(function (x) {
+            var status = x.ok && x.d && x.d.status;
+            if (status === "valued" || status === "non_valued" || status === "used") { resolve(status); return; }
+            if (tries >= 25) { resolve("missing"); return; }
+            setTimeout(tick, 1000);
+          })
+          .catch(function () {
+            if (tries >= 25) resolve("missing");
+            else setTimeout(tick, 1000);
+          });
+      }
+      tick();
+    });
+  }
+  function finishReward(ymid, initData, sdkValued) {
+    if (confirmBusy) return;
+    confirmBusy = true;
+    document.title = "Stillframe";
+    var freeBtn = document.getElementById("btn-free");
+    if (freeBtn) freeBtn.disabled = true;
+    setStatus("Confirming the ad…");
+    pollReward(ymid, initData).then(function (status) {
+      if (status === "valued") {
+        var pending = readPending();
+        if (pending && pending.prompt) {
+          var box = document.getElementById("prompt");
+          if (box && !box.value.trim()) box.value = pending.prompt;
+          if (pending.style) selectedStyle = pending.style;
+          if (pending.ratio) selectedRatio = pending.ratio;
+        }
+        pendingTier = "free";
+        pendingYmid = ymid;
+        clearPending();
+        confirmBusy = false;
+        if (freeBtn) freeBtn.disabled = false;
+        document.getElementById("btn-generate").click();
+        return;
+      }
+      confirmBusy = false;
+      if (freeBtn) freeBtn.disabled = false;
+      pendingTier = "paid";
+      pendingYmid = "";
+      if (status === "used") {
+        clearPending();
+        setStatus("That ad was already used.", "err");
+        return;
+      }
+      if (status === "non_valued" || !sdkValued) {
+        clearPending();
+        setStatus("That was an offer page, not a completed ad. Close it with X. Do not sign up.", "err");
+        toast("Close the signup page. It does not unlock the bot.");
+        preloadAd(newYmid());
+        return;
+      }
+      setStatus("Reward not confirmed yet. Come back to this screen and wait.", "err");
+    });
+  }
   var freeBtn = document.getElementById("btn-free");
   if (freeBtn) freeBtn.onclick = function () {
     var initData = readLaunchData();
@@ -376,6 +460,7 @@
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
     ensureTelegram();
+    document.title = "Stillframe";
     if (window.__adSdkError) {
       toast("Ad script was blocked. Close the app and open it again.");
       return;
@@ -387,44 +472,30 @@
     }
     var ymid = preloadedYmid || newYmid();
     preloadedYmid = "";
+    savePending(ymid, prompt);
     freeBtn.disabled = true;
-    setStatus(FULL_AD);
-    function start() {
-      pendingTier = "free";
-      pendingYmid = ymid;
-      document.getElementById("btn-generate").click();
-      freeBtn.disabled = false;
-    }
-    function fail(msg) {
-      pendingTier = "paid";
-      pendingYmid = "";
-      freeBtn.disabled = false;
-      var text = msg || FULL_AD;
-      setStatus(text, "err");
-      toast(text);
-      preloadAd(newYmid());
-    }
+    setStatus("The ad should cover this screen. If a signup site opens, close it with X. Do not create an account.");
     try {
-      // type "end" resolves after close. Reward only if Monetag marks the view valued.
+      // In-app rewarded interstitial. "pop" would open the advertiser site with no ad.
       var shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT });
       if (!shown || typeof shown.then !== "function") {
-        fail(FULL_AD);
+        freeBtn.disabled = false;
+        finishReward(ymid, initData, false);
         return;
       }
       shown.then(function (result) {
-        if (!result || result.reward_event_type !== "valued") {
-          fail(FULL_AD);
-          return;
-        }
-        start();
+        var valued = !!(result && result.reward_event_type === "valued");
+        finishReward(ymid, initData, valued);
       }).catch(function () {
-        fail(FULL_AD);
+        finishReward(ymid, initData, false);
       });
     } catch (e) {
-      fail(FULL_AD);
+      freeBtn.disabled = false;
+      finishReward(ymid, initData, false);
     }
   };
   function boot() {
+    document.title = "Stillframe";
     ensureTelegram();
     loadCredits();
     var timer = setInterval(function () {
@@ -436,6 +507,11 @@
       if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
     }, 300);
     setTimeout(function () { clearInterval(preloadTimer); }, 8000);
+    setTimeout(function () {
+      var pending = readPending();
+      var initData = readLaunchData();
+      if (pending && initData) finishReward(pending.ymid, initData, true);
+    }, 600);
   }
   boot();
 })();

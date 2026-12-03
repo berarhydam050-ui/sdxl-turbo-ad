@@ -51,6 +51,9 @@
     "api/monetag.js": {
       "maxDuration": 15
     },
+    "api/ad-status.js": {
+      "maxDuration": 15
+    },
     "api/gallery.js": {
       "maxDuration": 15
     },

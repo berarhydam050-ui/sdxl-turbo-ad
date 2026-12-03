@@ -14,13 +14,13 @@ function readParams(req) {
   }
   try {
     const url = new URL(req.url || "/", "http://localhost");
-    url.searchParams.forEach(function (value, key) { add(key, value); });
+    url.searchParams.forEach(function (value, key) { add(String(key).toLowerCase(), value); });
   } catch (error) {}
   if (req.query && typeof req.query === "object") {
-    Object.keys(req.query).forEach(function (key) { add(key, req.query[key]); });
+    Object.keys(req.query).forEach(function (key) { add(String(key).toLowerCase(), req.query[key]); });
   }
   if (req.body && typeof req.body === "object") {
-    Object.keys(req.body).forEach(function (key) { add(key, req.body[key]); });
+    Object.keys(req.body).forEach(function (key) { add(String(key).toLowerCase(), req.body[key]); });
   }
   return out;
 }

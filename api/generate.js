@@ -130,15 +130,13 @@ module.exports = async function handler(req, res) {
       return;
     }
     if (!ads.YMID_RE.test(ymid)) {
-      sendJson(res, 400, { error: "Watch the full ad to use the bot." });
+      sendJson(res, 400, { error: "See the full ad" });
       return;
     }
     const claimed = await ads.claimWithWait(ymid, user.id);
     if (!claimed || !claimed.ok) {
       sendJson(res, 402, {
-        error: claimed && claimed.reason === "incomplete"
-          ? "Watch the full ad to use the bot."
-          : "Reward not confirmed. Watch the full ad to use the bot."
+        error: "See the full ad"
       });
       return;
     }

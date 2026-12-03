@@ -328,9 +328,11 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
-  // ===== IMPROVED REWARDED AD FLOW (Popup preferred) =====
+  // Rewarded interstitial. No "pop": that opens an outside site and Monetag does not pay.
+  // No "end": that is not a real Monetag call, so the view never hits the monitor.
   var AD_PLACEMENT = "use-bot";
   var PENDING_KEY = "sf_pending_ad";
+  var SEE_FULL = "See the full ad";
   var confirmBusy = false;
   var preloadedYmid = "";
   function newYmid() {
@@ -378,25 +380,37 @@
           .then(function (x) {
             var status = x.ok && x.d && x.d.status;
             if (status === "valued" || status === "non_valued" || status === "used") { resolve(status); return; }
-            if (tries >= 20) { resolve("missing"); return; }
+            if (tries >= 30) { resolve("missing"); return; }
             setTimeout(tick, 1000);
           })
           .catch(function () {
-            if (tries >= 20) resolve("missing");
+            if (tries >= 30) resolve("missing");
             else setTimeout(tick, 1000);
           });
       }
       tick();
     });
   }
-  function finishReward(ymid, initData, sdkValued) {
+  function seeFullAd() {
+    confirmBusy = false;
+    pendingTier = "paid";
+    pendingYmid = "";
+    clearPending();
+    var freeBtn = document.getElementById("btn-free");
+    if (freeBtn) freeBtn.disabled = false;
+    setStatus(SEE_FULL, "err");
+    toast(SEE_FULL);
+    preloadAd(newYmid());
+  }
+  function unlockAfterFullAd(ymid, initData) {
     if (confirmBusy) return;
     confirmBusy = true;
-    document.title = "Stillframe";
     var freeBtn = document.getElementById("btn-free");
     if (freeBtn) freeBtn.disabled = true;
-    setStatus("Confirming the ad with Monetag…");
+    setStatus("Checking the full ad…");
     pollReward(ymid, initData).then(function (status) {
+      confirmBusy = false;
+      if (freeBtn) freeBtn.disabled = false;
       if (status === "valued") {
         var pending = readPending();
         if (pending && pending.prompt) {
@@ -408,31 +422,24 @@
         pendingTier = "free";
         pendingYmid = ymid;
         clearPending();
-        confirmBusy = false;
-        if (freeBtn) freeBtn.disabled = false;
         document.getElementById("btn-generate").click();
         return;
       }
-      confirmBusy = false;
-      if (freeBtn) freeBtn.disabled = false;
       pendingTier = "paid";
       pendingYmid = "";
       if (status === "used") {
         clearPending();
-        setStatus("That ad was already used. Try watching a new one.", "err");
+        setStatus("That ad was already used. Watch a new full ad.", "err");
         preloadAd(newYmid());
         return;
       }
-      if (status === "non_valued" || !sdkValued) {
-        clearPending();
-        setStatus("Monetag did not count this view (offer page / incomplete). Close with ✕ and try again.", "err");
-        toast("Close the signup page with X. Do not register. Then tap the button again.");
-        preloadAd(newYmid());
+      if (status === "non_valued") {
+        seeFullAd();
         return;
       }
       clearPending();
-      setStatus("Monetag did not confirm payment yet. Wait a few seconds and try the ad button again.", "err");
-      toast("Sometimes Monetag is slow. Wait 5–10 s then try again.");
+      setStatus("Monetag has not confirmed this view yet. Wait 1 minute, then watch the full ad again.", "err");
+      toast("See the full ad");
       preloadAd(newYmid());
     });
   }
@@ -443,9 +450,8 @@
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt first", "err"); return; }
     ensureTelegram();
-    document.title = "Stillframe";
     if (window.__adSdkError) {
-      toast("Ad script was blocked. Close the mini-app completely and open it again from the bot menu.");
+      toast("Ad script was blocked. Close the mini-app and open it again from the bot menu.");
       return;
     }
     var show = showAd();
@@ -457,41 +463,30 @@
     preloadedYmid = "";
     savePending(ymid, prompt);
     freeBtn.disabled = true;
-    setStatus("Opening rewarded ad…");
+    setStatus("Watch the full ad. Do not close it early.");
     var settled = false;
     function done(result) {
       if (settled) return;
       settled = true;
-      document.title = "Stillframe";
       var valued = !!(result && result.reward_event_type === "valued");
-      finishReward(ymid, initData, valued);
+      if (!valued) {
+        seeFullAd();
+        return;
+      }
+      unlockAfterFullAd(ymid, initData);
     }
-    setTimeout(function () {
-      if (settled) return;
-      freeBtn.disabled = false;
-      document.title = "Stillframe";
-    }, 15000);
     try {
-      // Prefer Rewarded Popup ("pop") as shown in Monetag dashboard for Telegram mini-apps.
-      // Fall back to rewarded interstitial ("end") if needed.
-      var shown = null;
-      try { shown = show({ type: "pop", ymid: ymid, requestVar: AD_PLACEMENT }); } catch (e1) { shown = null; }
+      var shown = show({ ymid: ymid, requestVar: AD_PLACEMENT });
       if (!shown || typeof shown.then !== "function") {
-        try { shown = show("pop"); } catch (e2) { shown = null; }
+        done(null);
+        return;
       }
-      if (!shown || typeof shown.then !== "function") {
-        try { shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT }); } catch (e3) { shown = null; }
-      }
-      if (!shown || typeof shown.then !== "function") { done(null); return; }
-      shown.then(function (result) {
-        done(result || { reward_event_type: "valued" });
-      }).catch(function () { done(null); });
+      shown.then(function (result) { done(result); }).catch(function () { done(null); });
     } catch (e) {
       done(null);
     }
   };
   function boot() {
-    document.title = "Stillframe";
     ensureTelegram();
     loadCredits();
     var timer = setInterval(function () {
@@ -505,24 +500,20 @@
         if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
         else if (Date.now() - started > 10000) clearInterval(preloadTimer);
       }, 400);
-    }, 2000);
+    }, 800);
     setTimeout(function () {
       var pending = readPending();
       var initData = readLaunchData();
       if (!pending || !initData) return;
-      var age = Date.now() - Number(pending.ts || 0);
-      if (age > 120000) {
-        fetch("/api/ad-status?ymid=" + encodeURIComponent(pending.ymid), { headers: authHeaders(initData) })
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            if (d && d.status === "valued") finishReward(pending.ymid, initData, true);
-            else clearPending();
-          })
-          .catch(function () { clearPending(); });
-        return;
-      }
-      finishReward(pending.ymid, initData, true);
-    }, 600);
+      fetch("/api/ad-status?ymid=" + encodeURIComponent(pending.ymid), { headers: authHeaders(initData) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (d && d.status === "valued") unlockAfterFullAd(pending.ymid, initData);
+          else if (d && d.status === "non_valued") seeFullAd();
+          else clearPending();
+        })
+        .catch(function () { clearPending(); });
+    }, 700);
   }
   boot();
 })();

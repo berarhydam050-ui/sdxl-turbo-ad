@@ -140,7 +140,7 @@
     fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.owner) return;
       document.getElementById("stat-today-usd").textContent = "$" + (d.today && d.today.usd != null ? Number(d.today.usd).toFixed(4) : "0.0000");
-      document.getElementById("stat-today-meta").textContent = (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
+      document.getElementById("stat-today-meta").textContent = (d.today_label ? d.today_label + " · " : "") + (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
       document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");
       document.getElementById("stat-all-meta").textContent = (d.all_time && d.all_time.images || 0) + " images · " + (d.all_time && d.all_time.cold_starts || 0) + " cold";
       var chart = document.getElementById("cost-chart"); chart.replaceChildren();
@@ -165,7 +165,7 @@
       var tbody = document.getElementById("cost-tbody"); tbody.replaceChildren();
       (d.recent || []).forEach(function (r) {
         var tr = document.createElement("tr");
-        var when = r.started_at ? new Date(r.started_at).toLocaleString() : "—";
+        var when = r.started_at ? new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
         [when, r.telegram_id || "", r.duration_sec != null ? r.duration_sec : "—", r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "—", r.cold_start ? "COLD" : (r.status || "")].forEach(function (value, index) {
           var td = document.createElement("td");
           if (index === 3) td.className = "cost-usd";
@@ -346,23 +346,49 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
+  var AD_PLACEMENT = "use-bot";
+  var preloadedYmid = "";
+  function newYmid() {
+    var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+    return String(ymid).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
+  }
+  function showAd() { return typeof window.show_12397152 === "function" ? window.show_12397152 : null; }
+  function ensureTelegram() {
+    var tg = tgApp();
+    if (!tg) return null;
+    try { tg.ready(); tg.expand(); } catch (e) {}
+    return tg;
+  }
+  function preloadAd(ymid) {
+    var show = showAd();
+    if (!show || !ymid) return;
+    preloadedYmid = ymid;
+    try {
+      var pending = show({ type: "preload", ymid: ymid, requestVar: AD_PLACEMENT });
+      if (pending && typeof pending.catch === "function") pending.catch(function () {});
+    } catch (e) {}
+  }
+  var FULL_AD = "Watch the full ad to use the bot.";
   var freeBtn = document.getElementById("btn-free");
   if (freeBtn) freeBtn.onclick = function () {
     var initData = readLaunchData();
     if (!initData) { showGate(true); return; }
     var prompt = document.getElementById("prompt").value.trim();
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
+    ensureTelegram();
     if (window.__adSdkError) {
       toast("Ad script was blocked. Close the app and open it again.");
       return;
     }
-    if (typeof window.show_12397152 !== "function") {
+    var show = showAd();
+    if (!show) {
       toast(window.__adSdkLoaded ? "Ad zone did not start. Use the main Monetag zone." : "Ad is still loading. Wait a second and tap again.");
       return;
     }
-    var ymid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("ym" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
-    ymid = String(ymid).replace(/[^A-Za-z0-9_-]/g, "");
+    var ymid = preloadedYmid || newYmid();
+    preloadedYmid = "";
     freeBtn.disabled = true;
+    setStatus(FULL_AD);
     function start() {
       pendingTier = "free";
       pendingYmid = ymid;
@@ -373,26 +399,43 @@
       pendingTier = "paid";
       pendingYmid = "";
       freeBtn.disabled = false;
-      toast(msg || "Ad was not completed");
+      var text = msg || FULL_AD;
+      setStatus(text, "err");
+      toast(text);
+      preloadAd(newYmid());
     }
     try {
-      var shown = window.show_12397152({ ymid: ymid, requestVar: ymid });
-      if (shown && typeof shown.then === "function") {
-        shown.then(start).catch(function (err) {
-          var msg = err && err.message ? String(err.message) : "Ad was not completed";
-          fail(msg);
-        });
-      } else start();
+      // type "end" resolves after close. Reward only if Monetag marks the view valued.
+      var shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT });
+      if (!shown || typeof shown.then !== "function") {
+        fail(FULL_AD);
+        return;
+      }
+      shown.then(function (result) {
+        if (!result || result.reward_event_type !== "valued") {
+          fail(FULL_AD);
+          return;
+        }
+        start();
+      }).catch(function () {
+        fail(FULL_AD);
+      });
     } catch (e) {
-      fail("Could not open the ad");
+      fail(FULL_AD);
     }
   };
   function boot() {
-    var tg = tgApp();
-    if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+    ensureTelegram();
     loadCredits();
-    var timer = setInterval(function () { if (readLaunchData()) { clearInterval(timer); loadCredits(); } }, 400);
+    var timer = setInterval(function () {
+      if (ensureTelegram() && readLaunchData()) { clearInterval(timer); loadCredits(); }
+    }, 400);
     setTimeout(function () { clearInterval(timer); if (!readLaunchData()) showGate(true); }, 2500);
+    var preloadTimer = setInterval(function () {
+      ensureTelegram();
+      if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
+    }, 300);
+    setTimeout(function () { clearInterval(preloadTimer); }, 8000);
   }
   boot();
 })();

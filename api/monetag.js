@@ -36,13 +36,13 @@ module.exports = async function handler(req, res) {
   }
   const event = String(params.reward_event_type || "").toLowerCase();
   const ymid = String(params.ymid || "").trim();
-  if (event !== "valued" || !ads.YMID_RE.test(ymid)) {
+  if ((event !== "valued" && event !== "non_valued") || !ads.YMID_RE.test(ymid)) {
     sendJson(res, 200, { ok: true, granted: false });
     return;
   }
   try {
-    const saved = await ads.recordValued(ymid);
-    sendJson(res, saved ? 200 : 502, saved ? { ok: true, granted: true } : { error: "Could not record reward" });
+    const saved = await ads.recordEvent(ymid, event);
+    sendJson(res, saved ? 200 : 502, saved ? { ok: true, granted: event === "valued" } : { error: "Could not record reward" });
   } catch (error) {
     sendJson(res, 502, { error: "Could not record reward" });
   }

@@ -6,6 +6,12 @@ const { sendJson, guard } = require("../lib/http");
 const { isOwner } = require("../lib/owners");
 const { allow } = require("../lib/rate-limit");
 
+function indiaDayStart(now) {
+  const shift = 5.5 * 60 * 60 * 1000;
+  const ist = new Date(now.getTime() + shift);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - shift);
+}
+
 module.exports = async function handler(req, res) {
   if (guard(req, res)) return;
   if (req.method !== "GET") {
@@ -48,7 +54,13 @@ module.exports = async function handler(req, res) {
     const rows = await listRes.json();
     const done = (rows || []).filter(function (row) { return row.status === "done" && row.estimated_usd != null; });
     const now = new Date();
-    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const todayStart = indiaDayStart(now);
+    const todayLabel = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      year: "numeric"
+    }).format(now);
     let todayUsd = 0, todayCount = 0, todayCold = 0, allCold = 0;
     for (const row of done) {
       const usd = Number(row.estimated_usd) || 0;
@@ -86,6 +98,8 @@ module.exports = async function handler(req, res) {
     }
     sendJson(res, 200, {
       owner: true,
+      timezone: "Asia/Kolkata",
+      today_label: todayLabel,
       rate_usd_per_sec: 0.000222,
       rate_note: "Modal L4",
       today: { images: todayCount, usd: Math.round(todayUsd * 1e6) / 1e6, cold_starts: todayCold },

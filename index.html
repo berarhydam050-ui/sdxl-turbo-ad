@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Stillframe</title>
   <script src="/boot.js"></script>
-  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -54,9 +55,9 @@
         <button type="button" class="chip" data-ratio="9:16">9:16</button>
         <button type="button" class="chip" data-ratio="16:9">16:9</button>
       </div>
-      <p class="hint">Free: watch an ad for a 4-step image. Paid: 5 credits for 50 steps.</p>
+      <p class="hint">The bot stays locked until the full ad finishes. Closing early does not give a reward. Paid: 5 credits for 50 steps.</p>
       <button class="btn" id="btn-generate" type="button">Generate · 50 steps</button>
-      <button class="btn secondary" id="btn-free" type="button">Watch ad · free 4 steps</button>
+      <button class="btn secondary" id="btn-free" type="button">Watch full ad to use the bot</button>
       <div class="packs" id="packs" hidden>
         <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
         <button class="btn secondary" type="button" data-pack="pack_150">150 credits · 120 Stars</button>
@@ -78,7 +79,7 @@
     <div class="view" id="costs">
       <div class="cost-stats" id="cost-stats">
         <div class="cost-card">
-          <div class="cost-k">Today</div>
+          <div class="cost-k">Today (India)</div>
           <div id="stat-today-usd" class="cost-v">—</div>
           <div id="stat-today-meta" class="cost-meta">0 images</div>
         </div>
@@ -90,12 +91,12 @@
       </div>
       <div class="label">Exact $ per image (bar height = cost)</div>
       <div id="cost-chart" class="cost-chart"></div>
-      <div class="label">Every generation (exact USD)</div>
+      <div class="label">Every generation (India time)</div>
       <div class="cost-table-wrap">
         <table class="cost-table">
           <thead>
             <tr>
-              <th>When</th>
+              <th>When (IST)</th>
               <th>User</th>
               <th>Sec</th>
               <th>$ exact</th>
@@ -107,11 +108,23 @@
           </tbody>
         </table>
       </div>
-      <p class="hint spaced">Wall-clock × $0.000222/s (Modal L4). 50 steps · scale-to-zero. Only you see the Costs tab.</p>
+      <p class="hint spaced">Today is India time, so 3 December stays 3 December after midnight. Wall-clock × $0.000222/s (Modal L4). Only you see the Costs tab.</p>
     </div>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/api/ad-sdk" data-zone="12397152" data-sdk="show_12397152" onload="window.__adSdkLoaded=1" onerror="window.__adSdkError=1"></script>
+  <script>
+  try {
+    var __d = Object.getOwnPropertyDescriptor(Document.prototype, "currentScript");
+    if (__d && __d.configurable && __d.get) {
+      var __g = __d.get;
+      Object.defineProperty(Document.prototype, "currentScript", { configurable: true, get: function () {
+        var c = __g.call(this);
+        return c || this.querySelector("script[data-zone][data-sdk]") || null;
+      }});
+    }
+  } catch (e) {}
+  </script>
+  <script src="https://libtl.com/sdk.js" data-zone="12397152" data-sdk="show_12397152" referrerpolicy="origin" onload="window.__adSdkLoaded=1" onerror="window.__adSdkError=1"></script>
   <script src="/app.js"></script>
 </body>
 </html>

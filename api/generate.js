@@ -9,6 +9,12 @@ const { isOwner } = require("../lib/owners");
 const { allow } = require("../lib/rate-limit");
 const { STYLES, RATIOS, cleanPrompt, parseBody, refImages } = require("../lib/validate");
 
+function indiaDayStart(now) {
+  const shift = 5.5 * 60 * 60 * 1000;
+  const ist = new Date(now.getTime() + shift);
+  return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - shift);
+}
+
 async function logJobStart(jobId, telegramId) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -94,9 +100,7 @@ module.exports = async function handler(req, res) {
     return;
   }
   if (!owner) {
-    const now = new Date();
-    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
-    const today = await countSince(user.id, start);
+    const today = await countSince(user.id, indiaDayStart(new Date()).toISOString());
     if (today !== null && today >= 60) {
       sendJson(res, 429, { error: "Daily generation limit reached." });
       return;
@@ -126,12 +130,16 @@ module.exports = async function handler(req, res) {
       return;
     }
     if (!ads.YMID_RE.test(ymid)) {
-      sendJson(res, 400, { error: "Watch the ad first." });
+      sendJson(res, 400, { error: "Watch the full ad to use the bot." });
       return;
     }
     const claimed = await ads.claimWithWait(ymid, user.id);
-    if (!claimed) {
-      sendJson(res, 402, { error: "Ad reward was not confirmed. Finish the ad, then try again." });
+    if (!claimed || !claimed.ok) {
+      sendJson(res, 402, {
+        error: claimed && claimed.reason === "incomplete"
+          ? "Watch the full ad to use the bot."
+          : "Reward not confirmed. Watch the full ad to use the bot."
+      });
       return;
     }
     wallet = await credits.readWallet(user.id);

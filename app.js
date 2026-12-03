@@ -399,11 +399,11 @@
           .then(function (x) {
             var status = x.ok && x.d && x.d.status;
             if (status === "valued" || status === "non_valued" || status === "used") { resolve(status); return; }
-            if (tries >= 25) { resolve("missing"); return; }
+            if (tries >= 12) { resolve("missing"); return; }
             setTimeout(tick, 1000);
           })
           .catch(function () {
-            if (tries >= 25) resolve("missing");
+            if (tries >= 12) resolve("missing");
             else setTimeout(tick, 1000);
           });
       }
@@ -450,7 +450,10 @@
         preloadAd(newYmid());
         return;
       }
-      setStatus("Reward not confirmed yet. Come back to this screen and wait.", "err");
+      clearPending();
+      document.title = "Stillframe";
+      setStatus("Monetag did not pay for that view, so the bot stays locked.", "err");
+      preloadAd(newYmid());
     });
   }
   var freeBtn = document.getElementById("btn-free");
@@ -474,24 +477,30 @@
     preloadedYmid = "";
     savePending(ymid, prompt);
     freeBtn.disabled = true;
-    setStatus("The ad should cover this screen. If a signup site opens, close it with X. Do not create an account.");
+    setStatus("Opening the ad…");
+    var settled = false;
+    function done(result) {
+      if (settled) return;
+      settled = true;
+      document.title = "Stillframe";
+      var valued = !!(result && result.reward_event_type === "valued");
+      finishReward(ymid, initData, valued);
+    }
+    setTimeout(function () {
+      if (settled) return;
+      freeBtn.disabled = false;
+      document.title = "Stillframe";
+    }, 12000);
     try {
       // In-app rewarded interstitial. "pop" would open the advertiser site with no ad.
       var shown = show({ type: "end", ymid: ymid, requestVar: AD_PLACEMENT });
       if (!shown || typeof shown.then !== "function") {
-        freeBtn.disabled = false;
-        finishReward(ymid, initData, false);
+        done(null);
         return;
       }
-      shown.then(function (result) {
-        var valued = !!(result && result.reward_event_type === "valued");
-        finishReward(ymid, initData, valued);
-      }).catch(function () {
-        finishReward(ymid, initData, false);
-      });
+      shown.then(done).catch(function () { done(null); });
     } catch (e) {
-      freeBtn.disabled = false;
-      finishReward(ymid, initData, false);
+      done(null);
     }
   };
   function boot() {
@@ -502,16 +511,31 @@
       if (ensureTelegram() && readLaunchData()) { clearInterval(timer); loadCredits(); }
     }, 400);
     setTimeout(function () { clearInterval(timer); if (!readLaunchData()) showGate(true); }, 2500);
-    var preloadTimer = setInterval(function () {
-      ensureTelegram();
-      if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
-    }, 300);
-    setTimeout(function () { clearInterval(preloadTimer); }, 8000);
+    setTimeout(function () {
+      var started = Date.now();
+      var preloadTimer = setInterval(function () {
+        ensureTelegram();
+        if (showAd()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
+        else if (Date.now() - started > 8000) clearInterval(preloadTimer);
+      }, 400);
+    }, 2500);
     setTimeout(function () {
       var pending = readPending();
       var initData = readLaunchData();
-      if (pending && initData) finishReward(pending.ymid, initData, true);
-    }, 600);
+      if (!pending || !initData) return;
+      var age = Date.now() - Number(pending.ts || 0);
+      if (age > 90000) {
+        fetch("/api/ad-status?ymid=" + encodeURIComponent(pending.ymid), { headers: authHeaders(initData) })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.status === "valued") finishReward(pending.ymid, initData, true);
+            else clearPending();
+          })
+          .catch(function () { clearPending(); });
+        return;
+      }
+      finishReward(pending.ymid, initData, true);
+    }, 400);
   }
   boot();
 })();

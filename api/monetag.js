@@ -3,23 +3,24 @@
 const { sendJson, applySecurityHeaders } = require("../lib/http");
 const ads = require("../lib/ads");
 
-function addParam(out, key, value) {
-  if (value == null || out[key] != null) return;
-  out[key] = Array.isArray(value) ? String(value[0]) : String(value);
-}
-
 function readParams(req) {
   const out = {};
-  if (req.query && typeof req.query === "object") {
-    Object.keys(req.query).forEach(function (key) { addParam(out, key, req.query[key]); });
+  function add(key, value) {
+    if (out[key]) return;
+    if (value == null) return;
+    const str = Array.isArray(value) ? String(value[0]) : String(value);
+    if (!str) return;
+    out[key] = str;
   }
   try {
-    const raw = req.url || "/";
-    const url = new URL(raw, "http://localhost");
-    url.searchParams.forEach(function (value, key) { addParam(out, key, value); });
+    const url = new URL(req.url || "/", "http://localhost");
+    url.searchParams.forEach(function (value, key) { add(key, value); });
   } catch (error) {}
+  if (req.query && typeof req.query === "object") {
+    Object.keys(req.query).forEach(function (key) { add(key, req.query[key]); });
+  }
   if (req.body && typeof req.body === "object") {
-    Object.keys(req.body).forEach(function (key) { addParam(out, key, req.body[key]); });
+    Object.keys(req.body).forEach(function (key) { add(key, req.body[key]); });
   }
   return out;
 }

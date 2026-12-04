@@ -119,6 +119,37 @@ def normalize_prompt(value: str) -> str:
     return " ".join(value.split())
 
 
+TURBO_STYLE = {
+    "none": "",
+    "photo": "photorealistic photograph",
+    "anime": "anime style",
+    "cyberpunk": "cyberpunk neon lights",
+    "3d": "3d render",
+    "fantasy": "fantasy art, dramatic lighting",
+    "cinematic": "cinematic movie still",
+}
+
+
+def turbo_prompt(prompt: str, style: str, has_ref: bool) -> str:
+    """Short caption. The user's action stays first so SD-Turbo does not copy the photo."""
+    action = prompt.rstrip(". ")
+    style_bit = TURBO_STYLE.get(style, "")
+    if has_ref:
+        text = (
+            action
+            + ". Show this exact action in the picture, not a copy of the photo. "
+            + "Keep only the same person's face. "
+        )
+        if style_bit:
+            text += style_bit + "."
+    else:
+        text = action if not style_bit else action + ", " + style_bit
+    text = normalize_prompt(text)
+    if len(text) > 300:
+        text = text[:300].rsplit(" ", 1)[0]
+    return text
+
+
 def caption_with_refs(prompt: str, n_refs: int, style_suffix: str) -> str:
     """Bind added photos into the caption Klein conditions on.
 
@@ -402,9 +433,8 @@ class Flux3Klein(_KleinBody):
     pass
 
 
-# Free ads. T4 is $0.000150/s. 0.1 rupee is about $0.0012, so only ~8 seconds of T4.
-# SD-Turbo is 1 step at 512. A warm image can land near that. A cold start is still
-# about 0.2 rupee, which is as low as Modal goes. Flux cannot.
+# Free ads. Weights are loaded once into a memory snapshot, then restored.
+# Later cold starts must not read Hugging Face or the weight files again.
 @app.cls(
     image=image,
     gpu="T4",
@@ -414,34 +444,49 @@ class Flux3Klein(_KleinBody):
     scaledown_window=2,
     max_containers=1,
     secrets=[hf_secret],
+    enable_memory_snapshot=True,
 )
 @modal.concurrent(max_inputs=1)
 class SdTurboFree:
-    @modal.enter()
+    @modal.enter(snap=True)
     def load(self) -> None:
         if not Path(SD_TURBO_MARKER).exists():
             raise RuntimeError("SD-Turbo weights missing. Run: modal run modal_app.py::cache_weights")
 
+        import os as _os
+
         import torch
-        from diffusers import AutoPipelineForText2Image
+        from diffusers import AutoPipelineForImage2Image, AutoPipelineForText2Image
+        from diffusers.utils import logging as dlog
+
+        # Weights are already on the volume. Never call Hugging Face again.
+        _os.environ["HF_HUB_OFFLINE"] = "1"
+        _os.environ["TRANSFORMERS_OFFLINE"] = "1"
+        _os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+        dlog.disable_progress_bar()
 
         torch.backends.cuda.matmul.allow_tf32 = True
-        torch.backends.cudnn.benchmark = True
         pipe = AutoPipelineForText2Image.from_pretrained(
             SD_TURBO_DIR,
             torch_dtype=torch.float16,
             local_files_only=True,
         )
-        pipe.to("cuda")
         try:
             pipe.set_progress_bar_config(disable=True)
         except Exception:
             pass
-        from diffusers import AutoPipelineForImage2Image
-
         self.pipe = pipe
         self.i2i = AutoPipelineForImage2Image.from_pipe(pipe)
-        print("[load] sd-turbo on T4")
+        print("[snapshot] sd-turbo weights are in memory, not downloaded")
+
+    @modal.enter(snap=False)
+    def to_gpu(self) -> None:
+        import torch
+
+        torch.backends.cudnn.benchmark = True
+        self.pipe.to("cuda")
+        self.i2i.to("cuda")
+        print("[load] sd-turbo restored on T4")
 
     @modal.method()
     def generate(
@@ -451,7 +496,7 @@ class SdTurboFree:
         width: int,
         height: int,
         ref_b64: Optional[List[str]] = None,
-        num_steps: int = 1,
+        num_steps: int = 4,
     ) -> None:
         import torch
 
@@ -464,18 +509,19 @@ class SdTurboFree:
             refs = decode_ref_images(ref_b64) if ref_b64 else None
             with torch.inference_mode():
                 if refs:
+                    ref = refs[0].resize((width, height))
                     out = self.i2i(
                         prompt=prompt,
-                        image=refs[0],
-                        strength=0.6,
-                        num_inference_steps=2,
+                        image=ref,
+                        strength=0.85,
+                        num_inference_steps=4,
                         guidance_scale=0.0,
                         generator=generator,
                     )
                 else:
                     out = self.pipe(
                         prompt=prompt,
-                        num_inference_steps=1,
+                        num_inference_steps=4,
                         guidance_scale=0.0,
                         width=width,
                         height=height,
@@ -542,11 +588,8 @@ def submit(body: dict):
     stats["pending"] = pending_count() + 1
 
     if cheap:
-        style_suffix = STYLES.get(style) or ""
-        short = normalize_prompt((prompt + " " + style_suffix).strip())
-        if len(short) > 400:
-            short = short[:400].rsplit(" ", 1)[0]
-        SdTurboFree().generate.spawn(job_id, short, width, height, ref_b64[:1] if ref_b64 else None, 1)
+        short = turbo_prompt(prompt, style, bool(ref_b64))
+        SdTurboFree().generate.spawn(job_id, short, width, height, ref_b64[:1] if ref_b64 else None, 4)
     else:
         final_prompt = caption_with_refs(prompt, len(ref_b64) if ref_b64 else 0, STYLES[style])
         Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)

@@ -2,178 +2,161 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#07080a">
   <title>Stillframe · AI Studio</title>
   <script src="/boot.js"></script>
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div class="noise" aria-hidden="true"></div>
   <div class="app studio">
-    <header class="top studio-top">
+    <header class="top glass-bar">
       <div class="brand-wrap">
-        <span class="brand-badge">AI STUDIO</span>
-        <h1>Stillframe</h1>
+        <span class="brand-mark" aria-hidden="true"></span>
+        <div class="brand-text">
+          <span class="brand-kicker">AI STUDIO</span>
+          <h1>Stillframe</h1>
+        </div>
       </div>
-      <div class="credits" title="Your Star balance">
-        <span>⭐</span>
+      <button type="button" class="balance-pill" id="btn-topup" title="Top up Stars">
+        <span class="balance-ico">★</span>
         <strong id="credits">—</strong>
-      </div>
+        <span class="balance-plus">+</span>
+      </button>
     </header>
 
-    <nav class="tabs studio-tabs" aria-label="Workspace sections">
+    <nav class="tabs" aria-label="Workspace">
       <button class="tab on" data-view="create" type="button">Create</button>
       <button class="tab" data-view="gallery" type="button">Gallery</button>
       <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Costs</button>
     </nav>
 
     <main class="view on" id="create">
-      <section class="gate studio-card" id="gate" hidden>
-        <strong>Telegram did not send your account.</strong>
-        <p>Opening this inside Telegram is not enough. A normal blue link does not include your login, so Stars and generations cannot be counted.</p>
+      <section class="gate glass-card" id="gate" hidden>
+        <strong>Telegram did not send your account</strong>
+        <p>Open the mini-app from the bot menu so Stars can be counted.</p>
         <ol>
-          <li>Close this page.</li>
-          <li>Open <b>@RhydamBeraBot</b>.</li>
-          <li>Tap the <b>menu button at the bottom of the chat</b> (next to the message box). Do not tap an old link in the messages.</li>
+          <li>Close this page</li>
+          <li>Open <b>@RhydamBeraBot</b></li>
+          <li>Tap the <b>menu button</b> next to the message box</li>
         </ol>
-        <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
+        <a class="btn primary" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
       </section>
 
-      <section class="studio-card prompt-panel">
-        <label class="label" for="prompt">Prompt</label>
-        <textarea
-          id="prompt"
-          maxlength="500"
-          rows="4"
-          placeholder="Describe the picture. A photo you add is the person — say what should change."
-        ></textarea>
+      <div class="bento">
+        <section class="glass-card bento-prompt">
+          <label class="field-label" for="prompt">Prompt</label>
+          <textarea id="prompt" maxlength="500" rows="4" placeholder="Describe the picture. A photo you add is the person — say what should change."></textarea>
 
-        <div class="refs">
-          <div class="label">Reference images <span class="muted">· up to 10</span></div>
-          <div class="refs-bar">
-            <label class="chip file" for="ref-input">＋ Add photo</label>
-            <input type="file" id="ref-input" accept="image/*" multiple hidden>
-            <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
+          <div class="refs">
+            <div class="field-label">References <span class="dim">up to 10</span></div>
+            <div class="refs-bar">
+              <label class="chip ghost file" for="ref-input">＋ Add photo</label>
+              <input type="file" id="ref-input" accept="image/*" multiple hidden>
+              <button type="button" class="chip ghost" id="ref-clear" hidden>Clear</button>
+            </div>
+            <div class="refs-thumbs" id="ref-thumbs"></div>
           </div>
-          <div class="refs-thumbs" id="ref-thumbs"></div>
-          <p class="hint left">Added photos are used with your prompt in order — reference pixels guide identity and scene details.</p>
-        </div>
-      </section>
+        </section>
 
-      <section class="studio-card controls-panel">
-        <div class="label">Style</div>
-        <div class="row" id="styles">
-          <button type="button" class="chip on" data-style="none">None</button>
-          <button type="button" class="chip" data-style="photo">Photo</button>
-          <button type="button" class="chip" data-style="anime">Anime</button>
-          <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
-          <button type="button" class="chip" data-style="3d">3D</button>
-          <button type="button" class="chip" data-style="fantasy">Fantasy</button>
-          <button type="button" class="chip" data-style="cinematic">Cinematic</button>
-        </div>
+        <section class="glass-card bento-controls">
+          <div class="field-label">Style</div>
+          <div class="row" id="styles">
+            <button type="button" class="chip on" data-style="none">None</button>
+            <button type="button" class="chip" data-style="photo">Photo</button>
+            <button type="button" class="chip" data-style="anime">Anime</button>
+            <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
+            <button type="button" class="chip" data-style="3d">3D</button>
+            <button type="button" class="chip" data-style="fantasy">Fantasy</button>
+            <button type="button" class="chip" data-style="cinematic">Cinematic</button>
+          </div>
 
-        <div class="label">Aspect Ratio</div>
-        <div class="row" id="ratios">
-          <button type="button" class="chip on" data-ratio="1:1">1:1</button>
-          <button type="button" class="chip" data-ratio="9:16">9:16</button>
-          <button type="button" class="chip" data-ratio="16:9">16:9</button>
-        </div>
+          <div class="field-label">Ratio</div>
+          <div class="row" id="ratios">
+            <button type="button" class="chip on" data-ratio="1:1">1:1</button>
+            <button type="button" class="chip" data-ratio="9:16">9:16</button>
+            <button type="button" class="chip" data-ratio="16:9">16:9</button>
+          </div>
 
-        <div class="label">Quality</div>
-        <div class="row" id="modes">
-          <button type="button" class="chip on" data-mode="fast">Fast · 2 ⭐</button>
-          <button type="button" class="chip" data-mode="hq">50-step HQ · 4 ⭐</button>
-        </div>
-      </section>
+          <div class="field-label">Mode</div>
+          <div class="mode-grid" id="modes">
+            <button type="button" class="mode-card on" data-mode="fast">
+              <span class="mode-title">Fast</span>
+              <span class="mode-meta">T4 · quick</span>
+              <span class="mode-price">2 ★</span>
+            </button>
+            <button type="button" class="mode-card" data-mode="hq">
+              <span class="mode-title">HQ</span>
+              <span class="mode-meta">50-step Flux</span>
+              <span class="mode-price">4 ★</span>
+            </button>
+          </div>
+        </section>
 
-      <section class="studio-card action-panel">
-        <p class="hint">
-          Watch a full Monetag ad to unlock a free fast run, or spend Stars per generation (<strong>2 ⭐</strong> fast · <strong>4 ⭐</strong> 50-step HQ). Closing an ad early shows “See the full ad”.
-        </p>
-        <button class="btn" id="btn-generate" type="button">Generate · Fast (2 ⭐)</button>
-        <button class="btn secondary" id="btn-free" type="button">Watch full ad for free fast run</button>
-        <div class="packs" id="packs" hidden>
-          <button class="btn secondary" type="button" data-pack="pack_50">50 Stars · Top up</button>
-          <button class="btn secondary" type="button" data-pack="pack_150">120 Stars · Value pack</button>
-          <button class="btn secondary" type="button" data-pack="pack_400">280 Stars · Studio pack</button>
-        </div>
-        <p id="status" role="status" aria-live="polite"></p>
-      </section>
+        <section class="glass-card bento-action">
+          <button class="btn primary spring" id="btn-generate" type="button">Generate · Fast · 2 ★</button>
+          <div class="packs" id="packs" hidden>
+            <button class="btn pack" type="button" data-pack="pack_50">50 Stars · Top up</button>
+            <button class="btn pack" type="button" data-pack="pack_150">120 Stars · Value</button>
+            <button class="btn pack" type="button" data-pack="pack_400">280 Stars · Studio</button>
+          </div>
+          <p id="status" role="status" aria-live="polite"></p>
+        </section>
 
-      <section class="studio-card stage-panel">
-        <div class="frame">
-          <p class="placeholder" id="ph">Your creation will appear here</p>
-          <img id="result" hidden alt="Generated image preview">
-        </div>
-        <div class="actions" id="after-actions" hidden>
-          <button class="btn" id="btn-download" type="button">Download &amp; Save to Gallery</button>
-        </div>
-      </section>
+        <section class="glass-card bento-stage">
+          <div class="frame" id="stage">
+            <p class="placeholder" id="ph">Your image appears here</p>
+            <img id="result" hidden alt="Generated image">
+            <div class="progress" id="progress" hidden>
+              <div class="progress-bar"></div>
+              <span class="progress-label">Generating…</span>
+            </div>
+          </div>
+          <div class="actions" id="after-actions" hidden>
+            <button class="btn primary" id="btn-download" type="button">Download &amp; Save</button>
+          </div>
+        </section>
+      </div>
     </main>
 
-    <section class="view" id="gallery" aria-label="Saved gallery">
+    <section class="view" id="gallery" aria-label="Gallery">
       <div class="gallery-grid" id="grid"></div>
-      <div class="empty" id="empty">
-        No downloaded images yet<br>
-        <span class="empty-sub">Generate and download to save them here</span>
-      </div>
+      <div class="empty" id="empty">No saved images yet</div>
     </section>
 
-    <section class="view" id="costs" aria-label="Generation costs">
+    <section class="view" id="costs" aria-label="Costs">
       <div class="cost-stats" id="cost-stats">
-        <div class="cost-card">
-          <div class="cost-k">Today (India)</div>
+        <div class="glass-card cost-card">
+          <div class="cost-k">Today (IST)</div>
           <div id="stat-today-usd" class="cost-v">—</div>
           <div id="stat-today-meta" class="cost-meta">0 images</div>
         </div>
-        <div class="cost-card">
+        <div class="glass-card cost-card">
           <div class="cost-k">All time</div>
           <div id="stat-all-usd" class="cost-v">—</div>
           <div id="stat-all-meta" class="cost-meta">0 images</div>
         </div>
       </div>
-
-      <div class="label">Exact $ per image (bar height = cost)</div>
-      <div id="cost-chart" class="cost-chart"></div>
-
-      <div class="label">Every generation (India time)</div>
-      <div class="cost-table-wrap">
+      <div class="field-label">Cost per image</div>
+      <div id="cost-chart" class="cost-chart glass-card"></div>
+      <div class="field-label">Log (IST)</div>
+      <div class="cost-table-wrap glass-card">
         <table class="cost-table">
           <thead>
-            <tr>
-              <th>When (IST)</th>
-              <th>User</th>
-              <th>Sec</th>
-              <th>$ exact</th>
-              <th>Type</th>
-            </tr>
+            <tr><th>When</th><th>User</th><th>Sec</th><th>$</th><th>Type</th></tr>
           </thead>
           <tbody id="cost-tbody">
-            <tr><td colspan="5" class="cost-empty">No data yet — generate an image</td></tr>
+            <tr><td colspan="5" class="cost-empty">No data yet</td></tr>
           </tbody>
         </table>
       </div>
-
-      <p class="hint spaced">Today is India time (IST), so dates roll over cleanly at midnight IST. Only you see the Costs tab.</p>
     </section>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-  <script>
-  try {
-    var __d = Object.getOwnPropertyDescriptor(Document.prototype, "currentScript");
-    if (__d && __d.configurable && __d.get) {
-      var __g = __d.get;
-      Object.defineProperty(Document.prototype, "currentScript", { configurable: true, get: function () {
-        var c = __g.call(this);
-        return c || this.querySelector("script[data-zone][data-sdk]") || null;
-      }});
-    }
-  } catch (e) {}
-  </script>
   <script src="/app.js"></script>
-  <script src="https://libtl.com/sdk.js" data-zone="12397152" data-sdk="show_12397152" referrerpolicy="origin" onload="window.__adSdkLoaded=1" onerror="window.__adSdkError=1"></script>
 </body>
 </html>

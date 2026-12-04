@@ -4,79 +4,123 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Stillframe</title>
+  <title>Stillframe · AI Studio</title>
   <script src="/boot.js"></script>
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="app">
-    <div class="top"><h1>Stillframe</h1><div class="credits">⚡ <strong id="credits">—</strong></div></div>
-    <div class="tabs">
+  <div class="app studio">
+    <header class="top studio-top">
+      <div class="brand-wrap">
+        <span class="brand-badge">AI STUDIO</span>
+        <h1>Stillframe</h1>
+      </div>
+      <div class="credits" title="Your Star balance">
+        <span>⭐</span>
+        <strong id="credits">—</strong>
+      </div>
+    </header>
+
+    <nav class="tabs studio-tabs" aria-label="Workspace sections">
       <button class="tab on" data-view="create" type="button">Create</button>
       <button class="tab" data-view="gallery" type="button">Gallery</button>
       <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Costs</button>
-    </div>
-    <div class="view on" id="create">
-      <div class="gate" id="gate" hidden>
+    </nav>
+
+    <main class="view on" id="create">
+      <section class="gate studio-card" id="gate" hidden>
         <strong>Telegram did not send your account.</strong>
-        <p>Opening this inside Telegram is not enough. A normal blue link does not include your login, so credits cannot be counted.</p>
+        <p>Opening this inside Telegram is not enough. A normal blue link does not include your login, so Stars and generations cannot be counted.</p>
         <ol>
           <li>Close this page.</li>
           <li>Open <b>@RhydamBeraBot</b>.</li>
           <li>Tap the <b>menu button at the bottom of the chat</b> (next to the message box). Do not tap an old link in the messages.</li>
         </ol>
         <a class="btn" href="https://t.me/RhydamBeraBot">Open @RhydamBeraBot</a>
-      </div>
-      <textarea id="prompt" maxlength="500" placeholder="Describe the picture. A photo you add is the person — say what should change."></textarea>
-      <div class="refs">
-        <div class="label">Reference images (optional · Gemini-style · up to 10)</div>
-        <div class="refs-bar">
-          <label class="chip file" for="ref-input">＋ Add photo</label>
-          <input type="file" id="ref-input" accept="image/*" multiple hidden>
-          <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
+      </section>
+
+      <section class="studio-card prompt-panel">
+        <label class="label" for="prompt">Prompt</label>
+        <textarea
+          id="prompt"
+          maxlength="500"
+          rows="4"
+          placeholder="Describe the picture. A photo you add is the person — say what should change."
+        ></textarea>
+
+        <div class="refs">
+          <div class="label">Reference images <span class="muted">· up to 10</span></div>
+          <div class="refs-bar">
+            <label class="chip file" for="ref-input">＋ Add photo</label>
+            <input type="file" id="ref-input" accept="image/*" multiple hidden>
+            <button type="button" class="chip" id="ref-clear" hidden>Clear all</button>
+          </div>
+          <div class="refs-thumbs" id="ref-thumbs"></div>
+          <p class="hint left">Added photos are used with your prompt in order — reference pixels guide identity and scene details.</p>
         </div>
-        <div class="refs-thumbs" id="ref-thumbs"></div>
-        <p class="hint left">Added photos are used with your prompt, in the order you added them. The picture follows both.</p>
-      </div>
-      <div class="label">Style</div>
-      <div class="row" id="styles">
-        <button type="button" class="chip on" data-style="none">None</button>
-        <button type="button" class="chip" data-style="photo">Photo</button>
-        <button type="button" class="chip" data-style="anime">Anime</button>
-        <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
-        <button type="button" class="chip" data-style="3d">3D</button>
-        <button type="button" class="chip" data-style="fantasy">Fantasy</button>
-        <button type="button" class="chip" data-style="cinematic">Cinematic</button>
-      </div>
-      <div class="label">Ratio</div>
-      <div class="row" id="ratios">
-        <button type="button" class="chip on" data-ratio="1:1">1:1</button>
-        <button type="button" class="chip" data-ratio="9:16">9:16</button>
-        <button type="button" class="chip" data-ratio="16:9">16:9</button>
-      </div>
-      <p class="hint">Free pictures stay locked until Monetag says the ad was watched in full. Close it early and you will see “See the full ad”. Paid pictures are 5 credits.</p>
-      <button class="btn" id="btn-generate" type="button">Generate · 50 steps</button>
-      <button class="btn secondary" id="btn-free" type="button">Watch full ad to use the bot</button>
-      <div class="packs" id="packs" hidden>
-        <button class="btn secondary" type="button" data-pack="pack_50">50 credits · 50 Stars</button>
-        <button class="btn secondary" type="button" data-pack="pack_150">150 credits · 120 Stars</button>
-        <button class="btn secondary" type="button" data-pack="pack_400">400 credits · 280 Stars</button>
-      </div>
-      <p id="status"></p>
-      <div class="frame">
-        <p class="placeholder" id="ph">Your creation will appear here</p>
-        <img id="result" hidden alt="">
-      </div>
-      <div class="actions" id="after-actions" hidden>
-        <button class="btn" id="btn-download" type="button">Download & Save to Gallery</button>
-      </div>
-    </div>
-    <div class="view" id="gallery">
+      </section>
+
+      <section class="studio-card controls-panel">
+        <div class="label">Style</div>
+        <div class="row" id="styles">
+          <button type="button" class="chip on" data-style="none">None</button>
+          <button type="button" class="chip" data-style="photo">Photo</button>
+          <button type="button" class="chip" data-style="anime">Anime</button>
+          <button type="button" class="chip" data-style="cyberpunk">Cyberpunk</button>
+          <button type="button" class="chip" data-style="3d">3D</button>
+          <button type="button" class="chip" data-style="fantasy">Fantasy</button>
+          <button type="button" class="chip" data-style="cinematic">Cinematic</button>
+        </div>
+
+        <div class="label">Aspect Ratio</div>
+        <div class="row" id="ratios">
+          <button type="button" class="chip on" data-ratio="1:1">1:1</button>
+          <button type="button" class="chip" data-ratio="9:16">9:16</button>
+          <button type="button" class="chip" data-ratio="16:9">16:9</button>
+        </div>
+
+        <div class="label">Quality</div>
+        <div class="row" id="modes">
+          <button type="button" class="chip on" data-mode="fast">Fast · 2 ⭐</button>
+          <button type="button" class="chip" data-mode="hq">50-step HQ · 4 ⭐</button>
+        </div>
+      </section>
+
+      <section class="studio-card action-panel">
+        <p class="hint">
+          Watch a full Monetag ad to unlock a free fast run, or spend Stars per generation (<strong>2 ⭐</strong> fast · <strong>4 ⭐</strong> 50-step HQ). Closing an ad early shows “See the full ad”.
+        </p>
+        <button class="btn" id="btn-generate" type="button">Generate · Fast (2 ⭐)</button>
+        <button class="btn secondary" id="btn-free" type="button">Watch full ad for free fast run</button>
+        <div class="packs" id="packs" hidden>
+          <button class="btn secondary" type="button" data-pack="pack_50">50 Stars · Top up</button>
+          <button class="btn secondary" type="button" data-pack="pack_150">120 Stars · Value pack</button>
+          <button class="btn secondary" type="button" data-pack="pack_400">280 Stars · Studio pack</button>
+        </div>
+        <p id="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="studio-card stage-panel">
+        <div class="frame">
+          <p class="placeholder" id="ph">Your creation will appear here</p>
+          <img id="result" hidden alt="Generated image preview">
+        </div>
+        <div class="actions" id="after-actions" hidden>
+          <button class="btn" id="btn-download" type="button">Download &amp; Save to Gallery</button>
+        </div>
+      </section>
+    </main>
+
+    <section class="view" id="gallery" aria-label="Saved gallery">
       <div class="gallery-grid" id="grid"></div>
-      <div class="empty" id="empty">No downloaded images yet<br><span class="empty-sub">Generate and download to save them here</span></div>
-    </div>
-    <div class="view" id="costs">
+      <div class="empty" id="empty">
+        No downloaded images yet<br>
+        <span class="empty-sub">Generate and download to save them here</span>
+      </div>
+    </section>
+
+    <section class="view" id="costs" aria-label="Generation costs">
       <div class="cost-stats" id="cost-stats">
         <div class="cost-card">
           <div class="cost-k">Today (India)</div>
@@ -89,8 +133,10 @@
           <div id="stat-all-meta" class="cost-meta">0 images</div>
         </div>
       </div>
+
       <div class="label">Exact $ per image (bar height = cost)</div>
       <div id="cost-chart" class="cost-chart"></div>
+
       <div class="label">Every generation (India time)</div>
       <div class="cost-table-wrap">
         <table class="cost-table">
@@ -108,10 +154,13 @@
           </tbody>
         </table>
       </div>
-      <p class="hint spaced">Today is India time, so 3 December stays 3 December after midnight. Wall-clock × $0.000222/s (Modal L4). Only you see the Costs tab.</p>
-    </div>
+
+      <p class="hint spaced">Today is India time (IST), so dates roll over cleanly at midnight IST. Only you see the Costs tab.</p>
+    </section>
   </div>
-  <div class="toast" id="toast"></div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
   <script>
   try {
     var __d = Object.getOwnPropertyDescriptor(Document.prototype, "currentScript");

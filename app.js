@@ -1,4 +1,5 @@
 (function () {
+  var selectedMode = "fast";
   var currentImageUrl = "", currentPrompt = "", selectedStyle = "none", selectedRatio = "1:1", refImages = [];
   var pendingTier = "paid", pendingYmid = "";
   function renderRefs() {
@@ -67,7 +68,7 @@
     var packs = document.getElementById("packs");
     if (packs) {
       var balance = Number(n);
-      packs.hidden = !(balance >= 0 && balance < 5);
+      packs.hidden = !(balance >= 0 && balance < 4);
     }
   }
   function showGate(on) {
@@ -180,6 +181,27 @@
       }
     }).catch(function () {});
   }
+
+  function syncGenerateLabel() {
+    var btn = document.getElementById("btn-generate");
+    if (!btn) return;
+    if (selectedMode === "hq") btn.textContent = "Generate · 50-step HQ (4 ⭐)";
+    else btn.textContent = "Generate · Fast (2 ⭐)";
+  }
+  var modes = document.getElementById("modes");
+  if (modes) {
+    modes.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-mode]");
+      if (!b) return;
+      selectedMode = b.getAttribute("data-mode") === "hq" ? "hq" : "fast";
+      modes.querySelectorAll("[data-mode]").forEach(function (x) {
+        x.classList.toggle("on", x === b);
+      });
+      syncGenerateLabel();
+    });
+  }
+  syncGenerateLabel();
+
   document.getElementById("btn-generate").onclick = function () {
     var initData = readLaunchData();
     if (!initData) { showGate(true); return; }
@@ -198,7 +220,7 @@
     if (resultImg) { resultImg.hidden = true; resultImg.removeAttribute("src"); }
     if (ph) ph.hidden = false;
     setStatus("Submitting…");
-    var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio, tier: tier };
+    var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio, tier: tier, mode: selectedMode };
     if (tier === "free") body.ymid = ymid;
     if (refImages.length) body.images = refImages;
     fetch("/api/generate", { method: "POST", headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)), body: JSON.stringify(body) })
@@ -328,8 +350,6 @@
         }).catch(function () { toast("Payment error"); });
     };
   });
-  // Official Rewarded Interstitial (docs): show({ ymid }) with no type.
-  // Do not use type "pop": that opens an outside site and is usually not paid.
   var AD_PLACEMENT = "use-bot";
   var PENDING_KEY = "sf_pending_ad";
   var SEE_FULL = "See the full ad";
@@ -366,7 +386,7 @@
       var raw = sessionStorage.getItem(PENDING_KEY);
       if (!raw) return null;
       var data = JSON.parse(raw);
-      if (!data || !data.ymid || Date.now() - Number(data.ts || 0) > 10 * 60 * 1000) { clearPending(); return null; }
+      if (!data || !data.ymid || Date.now() - (data.ts || 0) > 15 * 60 * 1000) return null;
       return data;
     } catch (e) { return null; }
   }
@@ -376,71 +396,54 @@
       function tick() {
         tries++;
         fetch("/api/ad-status?ymid=" + encodeURIComponent(ymid), { headers: authHeaders(initData) })
-          .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
-          .then(function (x) {
-            var status = x.ok && x.d && x.d.status;
-            if (status === "valued" || status === "non_valued" || status === "used") { resolve(status); return; }
-            if (tries >= 30) { resolve("missing"); return; }
-            setTimeout(tick, 1000);
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.status === "valued") resolve("valued");
+            else if (d && d.status === "non_valued") resolve("non_valued");
+            else if (tries < 20) setTimeout(tick, 1000);
+            else resolve("pending");
           })
           .catch(function () {
-            if (tries >= 30) resolve("missing");
-            else setTimeout(tick, 1000);
+            if (tries < 20) setTimeout(tick, 1000);
+            else resolve("pending");
           });
       }
       tick();
     });
   }
   function seeFullAd() {
-    confirmBusy = false;
-    pendingTier = "paid";
-    pendingYmid = "";
     clearPending();
+    confirmBusy = false;
     var freeBtn = document.getElementById("btn-free");
     if (freeBtn) freeBtn.disabled = false;
     setStatus(SEE_FULL, "err");
     toast(SEE_FULL);
-    preloadAd(newYmid());
   }
   function unlockAfterFullAd(ymid, initData) {
     if (confirmBusy) return;
     confirmBusy = true;
     var freeBtn = document.getElementById("btn-free");
     if (freeBtn) freeBtn.disabled = true;
-    setStatus("Checking the full ad…");
+    setStatus("Confirming ad…");
     pollReward(ymid, initData).then(function (status) {
       confirmBusy = false;
-      if (freeBtn) freeBtn.disabled = false;
       if (status === "valued") {
-        var pending = readPending();
-        if (pending && pending.prompt) {
-          var box = document.getElementById("prompt");
-          if (box && !box.value.trim()) box.value = pending.prompt;
-          if (pending.style) selectedStyle = pending.style;
-          if (pending.ratio) selectedRatio = pending.ratio;
-        }
+        clearPending();
         pendingTier = "free";
         pendingYmid = ymid;
-        clearPending();
+        selectedMode = "fast";
+        syncGenerateLabel();
+        setStatus("Ad confirmed — starting free fast run…", "ok");
         document.getElementById("btn-generate").click();
-        return;
-      }
-      pendingTier = "paid";
-      pendingYmid = "";
-      if (status === "used") {
-        clearPending();
-        setStatus("That ad was already used. Watch a new full ad.", "err");
-        preloadAd(newYmid());
+        if (freeBtn) freeBtn.disabled = false;
         return;
       }
       if (status === "non_valued") {
         seeFullAd();
         return;
       }
-      clearPending();
+      if (freeBtn) freeBtn.disabled = false;
       setStatus("Monetag has not confirmed this view yet. Wait 1 minute, then watch the full ad again.", "err");
-      toast("See the full ad");
-      preloadAd(newYmid());
     });
   }
   var freeBtn = document.getElementById("btn-free");

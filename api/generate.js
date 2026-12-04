@@ -2,7 +2,6 @@
 
 const { userFromRequest } = require("../lib/telegram");
 const credits = require("../lib/credits");
-const ads = require("../lib/ads");
 const { sendJson, guard } = require("../lib/http");
 const { jobToken } = require("../lib/jobs");
 const { isOwner } = require("../lib/owners");
@@ -112,10 +111,7 @@ module.exports = async function handler(req, res) {
   const style = STYLES.has(body.style) ? body.style : "none";
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
   const refs = refImages(body.images);
-  // Free / ad path disabled — Stars only (2 fast / 4 HQ)
-  const tier = "paid";
   const mode = body.mode === "hq" ? "hq" : "fast";
-  const ymid = typeof body.ymid === "string" ? body.ymid.trim() : "";
   if (refs.error) {
     sendJson(res, 400, { error: refs.error });
     return;
@@ -125,47 +121,26 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  // Free + paid-fast → 4 steps (cheap T4 turbo). HQ → 50 steps Flux.
-  const steps = tier === "free" || mode === "fast" ? 4 : 50;
-  const starCost = tier === "free" ? 0 : (mode === "hq" ? credits.COST_HQ : credits.COST_FAST);
+  const steps = mode === "fast" ? 4 : 50;
+  const starCost = mode === "hq" ? credits.COST_HQ : credits.COST_FAST;
 
   let wallet;
-  if (tier === "free") {
-    if (!process.env.MONETAG_POSTBACK_SECRET) {
-      sendJson(res, 503, { error: "Free ads are not configured yet." });
+  try {
+    wallet = await credits.spend(user.id, starCost);
+  } catch (error) {
+    if (error.code === "insufficient") {
+      sendJson(res, 402, { error: "Not enough Stars. Need " + starCost + " for this mode." });
       return;
     }
-    if (!ads.YMID_RE.test(ymid)) {
-      sendJson(res, 400, { error: "See the full ad" });
-      return;
-    }
-    const claimed = await ads.claimWithWait(ymid, user.id);
-    if (!claimed || !claimed.ok) {
-      sendJson(res, 402, {
-        error: "See the full ad"
-      });
-      return;
-    }
-    wallet = await credits.readWallet(user.id);
-  } else {
-    try {
-      wallet = await credits.spend(user.id, starCost);
-    } catch (error) {
-      if (error.code === "insufficient") {
-        sendJson(res, 402, { error: "Not enough credits. Need " + starCost + " ⭐ for this mode." });
-        return;
-      }
-      sendJson(res, 502, { error: "Could not check credits" });
-      return;
-    }
+    sendJson(res, 502, { error: "Could not check credits" });
+    return;
   }
 
   const payloadBody = { prompt: prompt, style: style, ratio: ratio, steps: steps };
   if (refs.images) payloadBody.images = refs.images;
 
   async function undo() {
-    if (tier === "free") await ads.release(ymid);
-    else await credits.refund(user.id, starCost).catch(function () {});
+    await credits.refund(user.id, starCost).catch(function () {});
   }
 
   let upstream;
@@ -214,10 +189,10 @@ module.exports = async function handler(req, res) {
     job_token: jobToken(jobId, user.id),
     balance: wallet.balance,
     images_left: wallet.images_left,
-    cost: tier === "free" ? 0 : wallet.cost,
+    cost: wallet.cost,
     unlimited: wallet.unlimited === true,
-    tier: tier,
-    mode: tier === "free" ? "fast" : mode,
+    tier: "paid",
+    mode: mode,
     steps: steps
   });
 };

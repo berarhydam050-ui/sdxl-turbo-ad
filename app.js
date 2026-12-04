@@ -1,7 +1,7 @@
 (function () {
   var selectedMode = "fast";
   var currentImageUrl = "", currentPrompt = "", selectedStyle = "none", selectedRatio = "1:1", refImages = [];
-  var pendingTier = "paid", pendingYmid = "";
+  var ledger = [];
   function renderRefs() {
     var thumbs = document.getElementById("ref-thumbs"), clearBtn = document.getElementById("ref-clear");
     if (!thumbs) return;
@@ -63,13 +63,60 @@
   function toast(msg) { var el = document.getElementById("toast"); if (!el) return; el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
   function setStatus(msg, kind) { var el = document.getElementById("status"); if (!el) return; el.textContent = msg || ""; el.className = kind || ""; }
   function showCredits(n) {
+    var text = (n !== undefined && n !== null) ? String(n) : "—";
     var el = document.getElementById("credits");
-    if (el) el.textContent = (n !== undefined && n !== null) ? n : "—";
-    var packs = document.getElementById("packs");
-    if (packs) {
-      var balance = Number(n);
-      packs.hidden = !(balance >= 0 && balance < 4);
+    if (el) el.textContent = text;
+    var sheet = document.getElementById("sheet-credits");
+    if (sheet) sheet.textContent = text;
+  }
+  function renderLedger() {
+    var list = document.getElementById("ledger");
+    if (!list) return;
+    list.replaceChildren();
+    if (!ledger.length) {
+      var empty = document.createElement("li");
+      empty.className = "ledger-empty";
+      empty.textContent = "No charges yet";
+      list.appendChild(empty);
+      return;
     }
+    ledger.slice(0, 12).forEach(function (row) {
+      var li = document.createElement("li");
+      var label = document.createElement("span");
+      label.textContent = row.label;
+      var amt = document.createElement("strong");
+      amt.textContent = row.amount;
+      if (row.kind === "credit") amt.className = "credit";
+      li.appendChild(label);
+      li.appendChild(amt);
+      list.appendChild(li);
+    });
+  }
+  function pushLedger(label, amount, kind) {
+    ledger.unshift({ label: label, amount: amount, kind: kind || "spend" });
+    renderLedger();
+  }
+  function openWallet() {
+    var sheet = document.getElementById("wallet-sheet");
+    var backdrop = document.getElementById("sheet-backdrop");
+    if (sheet) sheet.hidden = false;
+    if (backdrop) backdrop.hidden = false;
+    document.body.style.overflow = "hidden";
+    requestAnimationFrame(function () {
+      if (sheet) sheet.classList.add("open");
+      if (backdrop) backdrop.classList.add("open");
+    });
+  }
+  function closeWallet() {
+    var sheet = document.getElementById("wallet-sheet");
+    var backdrop = document.getElementById("sheet-backdrop");
+    if (sheet) sheet.classList.remove("open");
+    if (backdrop) backdrop.classList.remove("open");
+    document.body.style.overflow = "";
+    setTimeout(function () {
+      if (sheet && !sheet.classList.contains("open")) sheet.hidden = true;
+      if (backdrop && !backdrop.classList.contains("open")) backdrop.hidden = true;
+    }, 280);
   }
   function showGate(on) {
     var gate = document.getElementById("gate");
@@ -101,8 +148,6 @@
       if (d && d.unlimited) {
         var t = document.getElementById("tab-costs");
         if (t) t.hidden = false;
-        var packs = document.getElementById("packs");
-        if (packs) packs.hidden = true;
       }
     }).catch(function () {});
   }
@@ -229,13 +274,12 @@
           btn.disabled = false;
           if (typeof progress !== "undefined" && progress) progress.hidden = true;
           if (x.d && x.d.balance != null) showCredits(x.d.balance);
-          if (x.d && (x.d.error || "").indexOf("credits") !== -1) {
-            var packs = document.getElementById("packs");
-            if (packs) packs.hidden = false;
-          }
+          var err = (x.d && x.d.error) || "";
+          if (err.indexOf("Stars") !== -1 || err.indexOf("credits") !== -1) openWallet();
           return;
         }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
+        pushLedger(selectedMode === "hq" ? "HQ · 50-step" : "Fast · 4-step", selectedMode === "hq" ? "−4" : "−2", "spend");
         var jobId = x.d.job_id;
         var jobToken = x.d.job_token;
         if (!jobId || !jobToken) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
@@ -344,20 +388,26 @@
               if (paid && paid.balance != null) showCredits(paid.balance);
               else loadCredits();
               if (paid && paid.error) toast(paid.error);
-              else toast(paid && paid.already ? "Payment already added" : "Credits added");
+              else {
+                if (!(paid && paid.already)) {
+                  var added = b.dataset.pack === "pack_400" ? 400 : b.dataset.pack === "pack_150" ? 150 : b.dataset.pack === "sub_month" ? 800 : 50;
+                  pushLedger("Stars pack", "+" + added, "credit");
+                }
+                toast(paid && paid.already ? "Payment already added" : "Stars added");
+              }
             }).catch(function () { toast("Payment received. Refresh credits in a moment."); });
           });
         }).catch(function () { toast("Payment error"); });
     };
-  };
+  });
 
   var topupBtn = document.getElementById("btn-topup");
-  if (topupBtn) {
-    topupBtn.onclick = function () {
-      var packs = document.getElementById("packs");
-      if (packs) packs.hidden = !packs.hidden;
-    };
-  }
+  if (topupBtn) topupBtn.onclick = openWallet;
+  var backdrop = document.getElementById("sheet-backdrop");
+  if (backdrop) backdrop.onclick = closeWallet;
+  var sheetClose = document.getElementById("sheet-close");
+  if (sheetClose) sheetClose.onclick = closeWallet;
+  renderLedger();
 
   function ensureTelegram() {
     var tg = tgApp();

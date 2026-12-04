@@ -4,10 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="#07080a">
+  <meta name="theme-color" content="#07110f">
   <title>Stillframe · AI Studio</title>
   <script src="/boot.js"></script>
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Outfit:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -17,12 +20,12 @@
       <div class="brand-wrap">
         <span class="brand-mark" aria-hidden="true"></span>
         <div class="brand-text">
-          <span class="brand-kicker">AI STUDIO</span>
+          <span class="brand-kicker">AI Studio</span>
           <h1>Stillframe</h1>
         </div>
       </div>
       <button type="button" class="balance-pill" id="btn-topup" title="Top up Stars">
-        <span class="balance-ico">★</span>
+        <svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.4 9.7 5.8l4.8.4-3.7 3.1 1.1 4.7L8 11.6 4.1 14l1.1-4.7L1.5 6.2l4.8-.4L8 1.4Z"/></svg>
         <strong id="credits">—</strong>
         <span class="balance-plus">+</span>
       </button>
@@ -54,7 +57,7 @@
           <div class="refs">
             <div class="field-label">References <span class="dim">up to 10</span></div>
             <div class="refs-bar">
-              <label class="chip ghost file" for="ref-input">＋ Add photo</label>
+              <label class="chip ghost file" for="ref-input">Add photo</label>
               <input type="file" id="ref-input" accept="image/*" multiple hidden>
               <button type="button" class="chip ghost" id="ref-clear" hidden>Clear</button>
             </div>
@@ -85,7 +88,7 @@
           <div class="mode-grid" id="modes">
             <button type="button" class="mode-card on" data-mode="fast">
               <span class="mode-title">Fast</span>
-              <span class="mode-meta">T4 · quick</span>
+              <span class="mode-meta">4 steps · T4</span>
               <span class="mode-price">2 ★</span>
             </button>
             <button type="button" class="mode-card" data-mode="hq">
@@ -98,25 +101,25 @@
 
         <section class="glass-card bento-action">
           <button class="btn primary spring" id="btn-generate" type="button">Generate · Fast · 2 ★</button>
-          <div class="packs" id="packs" hidden>
-            <button class="btn pack" type="button" data-pack="pack_50">50 Stars · Top up</button>
-            <button class="btn pack" type="button" data-pack="pack_150">120 Stars · Value</button>
-            <button class="btn pack" type="button" data-pack="pack_400">280 Stars · Studio</button>
-          </div>
+          <p class="pay-note">Stars only. Fast is 2. Fifty-step is 4. No free runs.</p>
           <p id="status" role="status" aria-live="polite"></p>
         </section>
 
         <section class="glass-card bento-stage">
           <div class="frame" id="stage">
+            <span class="tick tick-tl" aria-hidden="true"></span>
+            <span class="tick tick-tr" aria-hidden="true"></span>
+            <span class="tick tick-bl" aria-hidden="true"></span>
+            <span class="tick tick-br" aria-hidden="true"></span>
             <p class="placeholder" id="ph">Your image appears here</p>
             <img id="result" hidden alt="Generated image">
             <div class="progress" id="progress" hidden>
               <div class="progress-bar"></div>
-              <span class="progress-label">Generating…</span>
+              <span class="progress-label">Rendering…</span>
             </div>
           </div>
           <div class="actions" id="after-actions" hidden>
-            <button class="btn primary" id="btn-download" type="button">Download &amp; Save</button>
+            <button class="btn primary" id="btn-download" type="button">Download and save</button>
           </div>
         </section>
       </div>
@@ -155,6 +158,30 @@
       </div>
     </section>
   </div>
+
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+  <aside class="sheet" id="wallet-sheet" hidden aria-label="Star wallet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <div>
+        <div class="field-label">Balance</div>
+        <div class="sheet-balance"><strong id="sheet-credits">—</strong> Stars</div>
+      </div>
+      <button type="button" class="icon-btn" id="sheet-close" aria-label="Close">×</button>
+    </div>
+    <div class="cost-break">
+      <div><span>Fast</span><strong>2 Stars</strong></div>
+      <div><span>50-step HQ</span><strong>4 Stars</strong></div>
+    </div>
+    <div class="field-label">Packs</div>
+    <div class="packs" id="packs">
+      <button class="btn pack" type="button" data-pack="pack_50"><span>50 Stars · Top up</span><em>+50</em></button>
+      <button class="btn pack" type="button" data-pack="pack_150"><span>120 Stars · Value</span><em>+150</em></button>
+      <button class="btn pack" type="button" data-pack="pack_400"><span>280 Stars · Studio</span><em>+400</em></button>
+    </div>
+    <div class="field-label">Ledger</div>
+    <ul class="ledger" id="ledger"></ul>
+  </aside>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>

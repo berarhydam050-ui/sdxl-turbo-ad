@@ -78,3 +78,28 @@ textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .cost-table th { color: var(--muted); font-weight: 600; }
 .cost-usd { color: var(--accent); }
 .cost-empty { color: var(--muted); text-align: center; padding: 12px; }
+
+/* Stillframe studio polish */
+.studio-card {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+  backdrop-filter: blur(12px);
+}
+.brand-wrap { display: flex; align-items: center; gap: 8px; }
+.brand-badge {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  opacity: 0.85;
+}
+.muted { opacity: 0.65; font-weight: 400; }
+.studio-top h1 { margin: 0; font-size: 1.15rem; }
+.label { display: block; margin: 8px 0 6px; font-size: 12px; opacity: 0.8; letter-spacing: 0.02em; }
+.hint.left { text-align: left; }
+.action-panel .btn { width: 100%; margin-top: 8px; }
+.action-panel .btn.secondary { margin-top: 8px; }

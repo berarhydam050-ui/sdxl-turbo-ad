@@ -22,11 +22,18 @@ FREE_STEPS = 4
 MAX_REF_IMAGES = 10
 FINAL_PROMPT_MAX = 1600
 
-# Klein Base bf16 peaks ~31GB at 1024. L4/A10 are 24GB and OOM.
+# Klein Base bf16 peaks ~31GB at 1024, so paid jobs stay on 40GB+ GPUs.
+# 4-step (ad) jobs use a smaller canvas so they fit on an L4 (~$0.000206/s).
+# $0.05 buys about 4 minutes of L4 time, which covers a cold start plus 4 steps.
 SIZES = {
     "1:1": (1024, 1024),
     "9:16": (768, 1344),
     "16:9": (1344, 768),
+}
+FREE_SIZES = {
+    "1:1": (512, 512),
+    "9:16": (384, 640),
+    "16:9": (640, 384),
 }
 
 STYLES = {
@@ -219,20 +226,8 @@ def cache_weights() -> str:
     return "downloaded"
 
 
-# GPU fallback for cards that fit Klein Base. scaledown_window=2 stops billing
-# almost as soon as the image is done. Paid jobs stay at 50 steps; ad jobs use 4.
-@app.cls(
-    image=image,
-    gpu=["L40S", "A100-40GB", "A100-80GB"],
-    volumes={"/cache": weights},
-    timeout=900,
-    startup_timeout=900,
-    scaledown_window=2,
-    max_containers=1,
-    secrets=[hf_secret],
-)
-@modal.concurrent(max_inputs=1)
-class Flux3Klein:
+# Shared body. Paid and cheap classes only differ by GPU and canvas size.
+class _KleinBody:
     @modal.enter()
     def load(self) -> None:
         if not Path(READY_MARKER).exists():
@@ -374,6 +369,79 @@ class Flux3Klein:
         return self._png(prompt, width, height, ref_b64, NUM_INFERENCE_STEPS)
 
 
+# Paid quality. Klein Base bf16 at 1024 needs a 40GB+ GPU.
+@app.cls(
+    image=image,
+    gpu=["L40S", "A100-40GB", "A100-80GB"],
+    volumes={"/cache": weights},
+    timeout=900,
+    startup_timeout=900,
+    scaledown_window=2,
+    max_containers=1,
+    secrets=[hf_secret],
+)
+@modal.concurrent(max_inputs=1)
+class Flux3Klein(_KleinBody):
+    pass
+
+
+# 4-step ads. L4 is ~3x cheaper than A100-40GB ($0.000206/s vs $0.000608/s).
+# A 90s cold start is about $0.019. A warm 4-step image is well under $0.01.
+@app.cls(
+    image=image,
+    gpu="L4",
+    volumes={"/cache": weights},
+    timeout=600,
+    startup_timeout=900,
+    scaledown_window=2,
+    max_containers=1,
+    secrets=[hf_secret],
+)
+@modal.concurrent(max_inputs=1)
+class Flux3KleinFast(_KleinBody):
+    """Same weights as Flux3Klein, but pinned to L4 and a small canvas."""
+
+    @modal.method()
+    def generate(
+        self,
+        job_id: str,
+        prompt: str,
+        width: int,
+        height: int,
+        ref_b64: Optional[List[str]] = None,
+        num_steps: int = FREE_STEPS,
+    ) -> None:
+        import torch
+
+        t0 = time.perf_counter()
+        try:
+            num_steps = FREE_STEPS
+            try:
+                png_bytes = self._png(prompt, width, height, ref_b64, num_steps)
+            except RuntimeError as oom:
+                if "out of memory" not in str(oom).lower():
+                    raise
+                torch.cuda.empty_cache()
+                print(f"[job {job_id[:8]}] L4 OOM at {width}x{height}, retry 512")
+                png_bytes = self._png(prompt, 512, 512, ref_b64, num_steps)
+            t_gen = time.perf_counter() - t0
+            store[job_id] = {
+                "ok": True,
+                "png": base64.b64encode(png_bytes).decode("ascii"),
+                "created_at": time.time(),
+            }
+            n_ref = len(ref_b64) if ref_b64 else 0
+            print(
+                f"[job {job_id[:8]}] cheap generate={t_gen:.2f}s  "
+                f"size={width}x{height}  refs={n_ref}  steps={num_steps}  gpu=L4"
+            )
+        except Exception as e:
+            store[job_id] = {"ok": False, "created_at": time.time()}
+            print(f"[job {job_id[:8]}] CHEAP FAILED after {time.perf_counter()-t0:.2f}s: {e}")
+        finally:
+            stats["pending"] = max(0, pending_count() - 1)
+
+
 @app.function(image=image, scaledown_window=2, max_containers=8)
 @modal.fastapi_endpoint(method="POST", label="submit", requires_proxy_auth=True, docs=False)
 def submit(body: dict):
@@ -402,7 +470,9 @@ def submit(body: dict):
     if pending_count() >= MAX_PENDING:
         return JSONResponse({"error": "Too many pending jobs. Try again shortly."}, status_code=429)
 
-    width, height = SIZES[ratio]
+    # 4 steps = cheap L4 path. 50 steps = quality path on a big GPU.
+    cheap = num_steps == FREE_STEPS
+    width, height = (FREE_SIZES if cheap else SIZES)[ratio]
 
     ref_b64 = None
     if isinstance(raw_images, list) and raw_images:
@@ -415,7 +485,8 @@ def submit(body: dict):
     job_id = str(uuid.uuid4())
     stats["pending"] = pending_count() + 1
 
-    Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)
+    runner = Flux3KleinFast() if cheap else Flux3Klein()
+    runner.generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)
 
     return JSONResponse({"job_id": job_id})
 

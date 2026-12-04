@@ -496,12 +496,36 @@ class SdTurboFree:
 
     @modal.enter(snap=False)
     def to_gpu(self) -> None:
+        """Runs after snapshot restore when a GPU is attached.
+
+        During the *first* snapshot build Modal may call this without a GPU.
+        In that case we skip; generate() will move the pipe when CUDA is ready.
+        """
         import torch
 
+        if not torch.cuda.is_available():
+            print("[load] no GPU in this phase (snapshot build) — defer .to(cuda)")
+            return
         torch.backends.cudnn.benchmark = True
         self.pipe.to("cuda")
         self.i2i.to("cuda")
-        print("[load] SDXL-Turbo restored on T4 from memory snapshot")
+        print("[load] SDXL-Turbo on T4 from memory snapshot")
+
+    def _ensure_cuda(self) -> None:
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("No CUDA GPU available for SdTurboFree")
+        # Move once if still on CPU after a snapshot restore that skipped to_gpu.
+        try:
+            p = next(self.pipe.unet.parameters())
+            on_cuda = p.device.type == "cuda"
+        except Exception:
+            on_cuda = False
+        if not on_cuda:
+            self.pipe.to("cuda")
+            self.i2i.to("cuda")
+            print("[load] moved SDXL-Turbo to CUDA in generate()")
 
     @modal.method()
     def generate(
@@ -517,6 +541,7 @@ class SdTurboFree:
 
         t0 = time.perf_counter()
         try:
+            self._ensure_cuda()
             # SDXL-Turbo is trained around 512; keep sizes modest for T4 cost/VRAM.
             width = max(512, min(768, int(width) // 64 * 64))
             height = max(512, min(768, int(height) // 64 * 64))

@@ -434,8 +434,8 @@ class Flux3Klein(_KleinBody):
 
 
 # Free ads on T4 with SDXL-Turbo.
-# enable_memory_snapshot: first cold start loads weights from the Modal volume once,
-# builds a memory snapshot, then later starts restore from that snapshot (no HF, no re-read).
+# No memory snapshot: Modal snapshot build has no GPU and crashes on .to("cuda").
+# Weights stay on the volume; each cold start loads offline (no Hugging Face).
 @app.cls(
     image=image,
     gpu="T4",
@@ -445,11 +445,10 @@ class Flux3Klein(_KleinBody):
     scaledown_window=2,
     max_containers=1,
     secrets=[hf_secret],
-    enable_memory_snapshot=True,
 )
 @modal.concurrent(max_inputs=1)
 class SdTurboFree:
-    @modal.enter(snap=True)
+    @modal.enter()
     def load(self) -> None:
         if not Path(SD_TURBO_MARKER).exists():
             raise RuntimeError(
@@ -463,15 +462,18 @@ class SdTurboFree:
         from diffusers import AutoPipelineForImage2Image, AutoPipelineForText2Image
         from diffusers.utils import logging as dlog
 
-        # Offline only: never contact Hugging Face from this container.
         _os.environ["HF_HUB_OFFLINE"] = "1"
         _os.environ["TRANSFORMERS_OFFLINE"] = "1"
         _os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
         _os.environ["HF_DATASETS_OFFLINE"] = "1"
         dlog.disable_progress_bar()
 
+        if not torch.cuda.is_available():
+            raise RuntimeError("SdTurboFree requires a CUDA GPU")
+
         torch.backends.cuda.matmul.allow_tf32 = True
-        print(f"[snapshot] loading SDXL-Turbo from volume {SD_TURBO_DIR} (offline)")
+        torch.backends.cudnn.benchmark = True
+        print(f"[load] SDXL-Turbo from volume {SD_TURBO_DIR} (offline, no HF)")
         try:
             pipe = AutoPipelineForText2Image.from_pretrained(
                 SD_TURBO_DIR,
@@ -480,7 +482,7 @@ class SdTurboFree:
                 local_files_only=True,
             )
         except Exception as e:
-            print(f"[snapshot] fp16 variant failed ({e}); loading default weights offline")
+            print(f"[load] fp16 variant failed ({e}); loading default offline")
             pipe = AutoPipelineForText2Image.from_pretrained(
                 SD_TURBO_DIR,
                 torch_dtype=torch.float16,
@@ -490,42 +492,11 @@ class SdTurboFree:
             pipe.set_progress_bar_config(disable=True)
         except Exception:
             pass
+        pipe.to("cuda")
         self.pipe = pipe
         self.i2i = AutoPipelineForImage2Image.from_pipe(pipe)
-        print("[snapshot] SDXL-Turbo is in memory. Later starts restore this snapshot.")
-
-    @modal.enter(snap=False)
-    def to_gpu(self) -> None:
-        """Runs after snapshot restore when a GPU is attached.
-
-        During the *first* snapshot build Modal may call this without a GPU.
-        In that case we skip; generate() will move the pipe when CUDA is ready.
-        """
-        import torch
-
-        if not torch.cuda.is_available():
-            print("[load] no GPU in this phase (snapshot build) — defer .to(cuda)")
-            return
-        torch.backends.cudnn.benchmark = True
-        self.pipe.to("cuda")
         self.i2i.to("cuda")
-        print("[load] SDXL-Turbo on T4 from memory snapshot")
-
-    def _ensure_cuda(self) -> None:
-        import torch
-
-        if not torch.cuda.is_available():
-            raise RuntimeError("No CUDA GPU available for SdTurboFree")
-        # Move once if still on CPU after a snapshot restore that skipped to_gpu.
-        try:
-            p = next(self.pipe.unet.parameters())
-            on_cuda = p.device.type == "cuda"
-        except Exception:
-            on_cuda = False
-        if not on_cuda:
-            self.pipe.to("cuda")
-            self.i2i.to("cuda")
-            print("[load] moved SDXL-Turbo to CUDA in generate()")
+        print("[load] SDXL-Turbo ready on T4")
 
     @modal.method()
     def generate(
@@ -541,11 +512,8 @@ class SdTurboFree:
 
         t0 = time.perf_counter()
         try:
-            self._ensure_cuda()
-            # SDXL-Turbo is trained around 512; keep sizes modest for T4 cost/VRAM.
             width = max(512, min(768, int(width) // 64 * 64))
             height = max(512, min(768, int(height) // 64 * 64))
-            # Prefer square when both sides were small free sizes
             if width * height > 512 * 768:
                 width, height = 512, 512
 
@@ -556,8 +524,6 @@ class SdTurboFree:
 
             with torch.inference_mode():
                 if refs:
-                    # High strength so the prompt (demon, swords, fight) can rewrite the photo.
-                    # Face identity is only a soft hint with turbo img2img.
                     ref = refs[0].convert("RGB").resize((width, height))
                     out = self.i2i(
                         prompt=prompt,

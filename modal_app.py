@@ -35,9 +35,10 @@ SIZES = {
     "16:9": (1344, 768),
 }
 FREE_SIZES = {
+    # Always 512 on free path: SDXL-Turbo is trained for this and T4 stays short.
     "1:1": (512, 512),
-    "9:16": (512, 768),
-    "16:9": (768, 512),
+    "9:16": (512, 512),
+    "16:9": (512, 512),
 }
 
 STYLES = {
@@ -440,9 +441,9 @@ class Flux3Klein(_KleinBody):
     image=image,
     gpu="T4",
     volumes={"/cache": weights},
-    timeout=180,
-    startup_timeout=600,
-    scaledown_window=2,
+    timeout=120,
+    startup_timeout=300,
+    scaledown_window=1,  # shut down ASAP after last job (Modal bills idle GPU time)
     max_containers=1,
     secrets=[hf_secret],
 )
@@ -512,15 +513,13 @@ class SdTurboFree:
 
         t0 = time.perf_counter()
         try:
-            width = max(512, min(768, int(width) // 64 * 64))
-            height = max(512, min(768, int(height) // 64 * 64))
-            if width * height > 512 * 768:
-                width, height = 512, 512
+            # Fixed 512² + 1 step: SDXL-Turbo design point, keeps T4 bill under ~$0.005
+            width, height = 512, 512
+            steps = 1
 
             generator = torch.Generator(device="cuda")
             generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
             refs = decode_ref_images(ref_b64) if ref_b64 else None
-            steps = max(1, min(4, int(num_steps or 4)))
 
             with torch.inference_mode():
                 if refs:
@@ -604,7 +603,7 @@ def submit(body: dict):
 
     if cheap:
         short = turbo_prompt(prompt, style, bool(ref_b64))
-        SdTurboFree().generate.spawn(job_id, short, width, height, ref_b64[:1] if ref_b64 else None, 4)
+        SdTurboFree().generate.spawn(job_id, short, width, height, ref_b64[:1] if ref_b64 else None, 1)
     else:
         final_prompt = caption_with_refs(prompt, len(ref_b64) if ref_b64 else 0, STYLES[style])
         Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)

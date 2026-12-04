@@ -9,7 +9,7 @@
     refImages.forEach(function (dataUrl, i) {
       var wrap = document.createElement("div"); wrap.className = "ref-thumb";
       var img = document.createElement("img"); img.src = dataUrl; img.alt = "ref " + i;
-      var rm = document.createElement("button"); rm.type = "button"; rm.className = "rm"; rm.textContent = "\u00d7";
+      var rm = document.createElement("button"); rm.type = "button"; rm.className = "rm"; rm.textContent = "×";
       rm.onclick = function () { refImages.splice(i, 1); renderRefs(); };
       wrap.appendChild(img); wrap.appendChild(rm); thumbs.appendChild(wrap);
     });
@@ -63,7 +63,7 @@
   function toast(msg) { var el = document.getElementById("toast"); if (!el) return; el.textContent = msg; el.classList.add("show"); setTimeout(function () { el.classList.remove("show"); }, 2500); }
   function setStatus(msg, kind) { var el = document.getElementById("status"); if (!el) return; el.textContent = msg || ""; el.className = kind || ""; }
   function showCredits(n) {
-    var text = (n !== undefined && n !== null) ? String(n) : "\u2014";
+    var text = (n !== undefined && n !== null) ? String(n) : "—";
     var el = document.getElementById("credits");
     if (el) el.textContent = text;
     var sheet = document.getElementById("sheet-credits");
@@ -141,7 +141,7 @@
   });
   function loadCredits() {
     var initData = readLaunchData();
-    if (!initData) { showCredits("\u2014"); showGate(true); return; }
+    if (!initData) { showCredits("—"); showGate(true); return; }
     showGate(false);
     fetch("/api/credits", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       if (d && d.balance != null) showCredits(d.balance);
@@ -182,9 +182,9 @@
     fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.owner) return;
       document.getElementById("stat-today-usd").textContent = "$" + (d.today && d.today.usd != null ? Number(d.today.usd).toFixed(4) : "0.0000");
-      document.getElementById("stat-today-meta").textContent = (d.today_label ? d.today_label + " \u00b7 " : "") + (d.today && d.today.images || 0) + " images \u00b7 " + (d.today && d.today.cold_starts || 0) + " cold";
+      document.getElementById("stat-today-meta").textContent = (d.today_label ? d.today_label + " · " : "") + (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
       document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");
-      document.getElementById("stat-all-meta").textContent = (d.all_time && d.all_time.images || 0) + " images \u00b7 " + (d.all_time && d.all_time.cold_starts || 0) + " cold";
+      document.getElementById("stat-all-meta").textContent = (d.all_time && d.all_time.images || 0) + " images · " + (d.all_time && d.all_time.cold_starts || 0) + " cold";
       var chart = document.getElementById("cost-chart"); chart.replaceChildren();
       var recent = (d.recent || []).filter(function (r) { return r.status === "done" && r.estimated_usd != null; }).slice(0, 30).reverse();
       if (!recent.length) {
@@ -206,8 +206,8 @@
       var tbody = document.getElementById("cost-tbody"); tbody.replaceChildren();
       (d.recent || []).forEach(function (r) {
         var tr = document.createElement("tr");
-        var when = r.started_at ? new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "\u2014";
-        [when, r.telegram_id || "", r.duration_sec != null ? r.duration_sec : "\u2014", r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "\u2014", r.cold_start ? "COLD" : (r.status || "")].forEach(function (value, index) {
+        var when = r.started_at ? new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
+        [when, r.telegram_id || "", r.duration_sec != null ? r.duration_sec : "—", r.estimated_usd != null ? "$" + Number(r.estimated_usd).toFixed(6) : "—", r.cold_start ? "COLD" : (r.status || "")].forEach(function (value, index) {
           var td = document.createElement("td");
           if (index === 3) td.className = "cost-usd";
           td.textContent = value;
@@ -230,8 +230,8 @@
   function syncGenerateLabel() {
     var btn = document.getElementById("btn-generate");
     if (!btn) return;
-    if (selectedMode === "hq") btn.textContent = "Generate \u00b7 HQ \u00b7 4 \u2605";
-    else btn.textContent = "Generate \u00b7 Fast \u00b7 2 \u2605";
+    if (selectedMode === "hq") btn.textContent = "Generate · HQ · 4 ★";
+    else btn.textContent = "Generate · Fast · 2 ★";
   }
   var modes = document.getElementById("modes");
   if (modes) {
@@ -254,14 +254,30 @@
     return String(ymid).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80);
   }
   function showAdFn() { return typeof window.show_12397152 === "function" ? window.show_12397152 : null; }
-  function preloadAd(ymid) {
+  function startInApp() {
     var show = showAdFn();
-    if (!show || !ymid) return;
-    preloadedYmid = ymid;
+    if (!show || window.__sfInAppOn) return;
+    window.__sfInAppOn = true;
     try {
-      var pending = show({ type: "preload", ymid: ymid, requestVar: AD_PLACEMENT });
+      var pending = show({
+        type: "inApp",
+        inAppSettings: { frequency: 8, capping: 12, interval: 20, timeout: 1, everyPage: false }
+      });
       if (pending && typeof pending.catch === "function") pending.catch(function () {});
-    } catch (e) {}
+    } catch (e) { window.__sfInAppOn = false; }
+  }
+  function loadSdkDirect() {
+    if (showAdFn() || document.querySelector("script[data-sdk-fallback]")) return;
+    var tag = document.createElement("script");
+    tag.src = "https://libtl.com/sdk.js";
+    tag.async = false;
+    tag.dataset.zone = "12397152";
+    tag.dataset.sdk = "show_12397152";
+    tag.dataset.auto = "8/12/20/1/0";
+    tag.dataset.sdkFallback = "1";
+    tag.referrerPolicy = "origin";
+    tag.onload = function () { startInApp(); };
+    document.head.appendChild(tag);
   }
   function beginGenerate(initData, prompt) {
     var tier = "paid";
@@ -273,7 +289,7 @@
     var resultImg = document.getElementById("result");
     if (resultImg) { resultImg.hidden = true; resultImg.removeAttribute("src"); }
     if (ph) ph.hidden = false;
-    setStatus("Submitting\u2026");
+    setStatus("Submitting…");
     var progress = document.getElementById("progress");
     if (progress) progress.hidden = false;
     var body = { prompt: prompt, style: selectedStyle, ratio: selectedRatio, tier: "paid", mode: selectedMode };
@@ -291,11 +307,11 @@
           return;
         }
         if (x.d && x.d.balance != null) showCredits(x.d.balance);
-        pushLedger(selectedMode === "hq" ? "HQ \u00b7 50-step" : "Fast \u00b7 4-step", selectedMode === "hq" ? "\u22124" : "\u22122", "spend");
+        pushLedger(selectedMode === "hq" ? "HQ · 50-step" : "Fast · 4-step", selectedMode === "hq" ? "−4" : "−2", "spend");
         var jobId = x.d.job_id;
         var jobToken = x.d.job_token;
         if (!jobId || !jobToken) { setStatus("No job id returned", "err"); btn.disabled = false; return; }
-        setStatus("Generating\u2026 (cold start can take 1\u20133 min)");
+        setStatus("Generating… (cold start can take 1–3 min)");
         var tries = 0;
         var finished = false;
         function poll() {
@@ -305,7 +321,7 @@
             .then(function (r) {
               if (r.status === 204) {
                 if (tries < 180) setTimeout(poll, 2000);
-                else { finished = true; setStatus("Timed out \u2014 try again", "err"); btn.disabled = false; }
+                else { finished = true; setStatus("Timed out — try again", "err"); btn.disabled = false; }
                 return null;
               }
               return r.json().then(function (d) {
@@ -348,7 +364,7 @@
                   resultImg.onerror = function () {
                     if (loadAttempts < 3) setTimeout(tryLoad, 800 * loadAttempts);
                     else {
-                      setStatus("Image URL failed to load \u2014 try Download or regenerate", "err");
+                      setStatus("Image URL failed to load — try Download or regenerate", "err");
                       if (after) after.hidden = false;
                     }
                   };
@@ -380,28 +396,42 @@
     if (!prompt) { setStatus("Enter a prompt", "err"); return; }
     var btn = document.getElementById("btn-generate");
     if (btn.disabled) return;
-    btn.disabled = true;
-    setStatus("Playing ad\u2026");
+    ensureTelegram();
     var show = showAdFn();
-    function go() { beginGenerate(initData, prompt); }
-    if (!show) { go(); return; }
-    var ymid = preloadedYmid || newYmid();
-    preloadedYmid = "";
+    if (!show) {
+      setStatus("Ad is still loading. Wait 2 seconds and tap Generate again.", "err");
+      toast("The ad has to load before an image can start");
+      return;
+    }
+    btn.disabled = true;
+    setStatus("Open the rewarded ad to generate");
+    var ymid = newYmid();
     var started = false;
-    function finish() {
+    function deny(msg) {
       if (started) return;
       started = true;
-      preloadAd(newYmid());
-      go();
+      btn.disabled = false;
+      setStatus(msg, "err");
+      toast(msg);
     }
-    var timer = setTimeout(finish, 45000);
+    function allow(result) {
+      if (started) return;
+      var kind = result && result.reward_event_type;
+      if (kind === "non_valued") {
+        deny("The ad was not counted. Tap Generate and open it.");
+        return;
+      }
+      started = true;
+      beginGenerate(initData, prompt);
+    }
+    var timer = setTimeout(function () { deny("The ad did not open. Tap Generate again."); }, 20000);
     try {
-      var shown = show({ ymid: ymid, requestVar: AD_PLACEMENT });
-      if (!shown || typeof shown.then !== "function") { clearTimeout(timer); finish(); return; }
-      shown.then(function () { clearTimeout(timer); finish(); }, function () { clearTimeout(timer); finish(); });
+      var shown = show({ type: "pop", ymid: ymid, requestVar: AD_PLACEMENT });
+      if (!shown || typeof shown.then !== "function") { clearTimeout(timer); deny("Rewarded popup is not available."); return; }
+      shown.then(function (result) { clearTimeout(timer); allow(result); }, function () { clearTimeout(timer); deny("Open the ad to generate."); });
     } catch (e) {
       clearTimeout(timer);
-      finish();
+      deny("Open the ad to generate.");
     }
   };
   document.getElementById("btn-download").onclick = function () {
@@ -471,10 +501,13 @@
       var started = Date.now();
       var preloadTimer = setInterval(function () {
         ensureTelegram();
-        if (showAdFn()) { clearInterval(preloadTimer); preloadAd(newYmid()); }
-        else if (Date.now() - started > 12000) clearInterval(preloadTimer);
-      }, 400);
-    }, 400);
+        if (showAdFn()) { clearInterval(preloadTimer); startInApp(); }
+        else if (Date.now() - started > 4000) {
+          clearInterval(preloadTimer);
+          loadSdkDirect();
+        }
+      }, 300);
+    }, 200);
   }
   boot();
 })();

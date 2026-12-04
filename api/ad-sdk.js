@@ -21,7 +21,11 @@ module.exports = async function handler(req, res) {
   }
   try {
     var upstream = await fetch("https://libtl.com/sdk.js", {
-      headers: { Accept: "*/*" },
+      headers: {
+        Accept: "*/*",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+      },
+      redirect: "follow",
       signal: AbortSignal.timeout(8000)
     });
     if (!upstream.ok) {

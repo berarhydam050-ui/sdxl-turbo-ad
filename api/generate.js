@@ -113,6 +113,7 @@ module.exports = async function handler(req, res) {
   const ratio = RATIOS.has(body.ratio) ? body.ratio : "1:1";
   const refs = refImages(body.images);
   const tier = body.tier === "free" ? "free" : "paid";
+  const mode = body.mode === "hq" ? "hq" : "fast";
   const ymid = typeof body.ymid === "string" ? body.ymid.trim() : "";
   if (refs.error) {
     sendJson(res, 400, { error: refs.error });
@@ -122,6 +123,10 @@ module.exports = async function handler(req, res) {
     sendJson(res, 400, { error: "Prompt must be 1 to 500 characters" });
     return;
   }
+
+  // Free + paid-fast → 4 steps (cheap T4 turbo). HQ → 50 steps Flux.
+  const steps = tier === "free" || mode === "fast" ? 4 : 50;
+  const starCost = tier === "free" ? 0 : (mode === "hq" ? credits.COST_HQ : credits.COST_FAST);
 
   let wallet;
   if (tier === "free") {
@@ -143,10 +148,10 @@ module.exports = async function handler(req, res) {
     wallet = await credits.readWallet(user.id);
   } else {
     try {
-      wallet = await credits.spend(user.id);
+      wallet = await credits.spend(user.id, starCost);
     } catch (error) {
       if (error.code === "insufficient") {
-        sendJson(res, 402, { error: "Not enough credits." });
+        sendJson(res, 402, { error: "Not enough credits. Need " + starCost + " ⭐ for this mode." });
         return;
       }
       sendJson(res, 502, { error: "Could not check credits" });
@@ -154,13 +159,12 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  const steps = tier === "free" ? 4 : 50;
   const payloadBody = { prompt: prompt, style: style, ratio: ratio, steps: steps };
   if (refs.images) payloadBody.images = refs.images;
 
   async function undo() {
     if (tier === "free") await ads.release(ymid);
-    else await credits.refund(user.id).catch(function () {});
+    else await credits.refund(user.id, starCost).catch(function () {});
   }
 
   let upstream;
@@ -212,6 +216,7 @@ module.exports = async function handler(req, res) {
     cost: tier === "free" ? 0 : wallet.cost,
     unlimited: wallet.unlimited === true,
     tier: tier,
+    mode: tier === "free" ? "fast" : mode,
     steps: steps
   });
 };

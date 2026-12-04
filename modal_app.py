@@ -13,6 +13,9 @@ VOLUME_NAME = "flux3-klein-base-weights"
 WEIGHTS_DIR = "/cache/flux3-klein-base"
 READY_MARKER = "/cache/flux3-klein-base/.complete"
 MODEL_ID = "black-forest-labs/flux-3-image-klein-base"
+SD_TURBO_ID = "stabilityai/sd-turbo"
+SD_TURBO_DIR = "/cache/sd-turbo"
+SD_TURBO_MARKER = "/cache/sd-turbo/.complete"
 
 # Cost guards
 MAX_PENDING = 40
@@ -197,33 +200,47 @@ def pending_count() -> int:
     max_containers=1,
 )
 def cache_weights() -> str:
-    marker = Path(READY_MARKER)
-    if marker.exists():
-        return "cached"
-
+    """Download Flux (paid) and SD-Turbo (free ads) onto the volume. CPU only."""
     from huggingface_hub import snapshot_download, login
 
     token = os.environ.get("HF_TOKEN")
     if token:
         login(token=token, add_to_git_credential=False)
 
-    Path(WEIGHTS_DIR).mkdir(parents=True, exist_ok=True)
-    snapshot_download(
-        MODEL_ID,
-        local_dir=WEIGHTS_DIR,
-        token=token,
-        ignore_patterns=[
-            "variants/**",
-            "**/*.onnx",
-            "**/*.onnx_data",
-            "**/*.msgpack",
-            "**/*.ckpt",
-            "**/*.bin",
-        ],
-    )
-    marker.write_text("ok\n", encoding="utf-8")
-    weights.commit()
-    return "downloaded"
+    downloaded = []
+    if not Path(READY_MARKER).exists():
+        Path(WEIGHTS_DIR).mkdir(parents=True, exist_ok=True)
+        snapshot_download(
+            MODEL_ID,
+            local_dir=WEIGHTS_DIR,
+            token=token,
+            ignore_patterns=[
+                "variants/**",
+                "**/*.onnx",
+                "**/*.onnx_data",
+                "**/*.msgpack",
+                "**/*.ckpt",
+                "**/*.bin",
+            ],
+        )
+        Path(READY_MARKER).write_text("ok\n", encoding="utf-8")
+        downloaded.append("flux")
+
+    if not Path(SD_TURBO_MARKER).exists():
+        Path(SD_TURBO_DIR).mkdir(parents=True, exist_ok=True)
+        snapshot_download(
+            SD_TURBO_ID,
+            local_dir=SD_TURBO_DIR,
+            token=token,
+            ignore_patterns=["**/*.onnx", "**/*.onnx_data", "**/*.msgpack", "**/*.ckpt"],
+        )
+        Path(SD_TURBO_MARKER).write_text("ok\n", encoding="utf-8")
+        downloaded.append("sd-turbo")
+
+    if downloaded:
+        weights.commit()
+        return "downloaded:" + ",".join(downloaded)
+    return "cached"
 
 
 # Shared body. Paid and cheap classes only differ by GPU and canvas size.
@@ -385,21 +402,46 @@ class Flux3Klein(_KleinBody):
     pass
 
 
-# 4-step ads. L4 is ~3x cheaper than A100-40GB ($0.000206/s vs $0.000608/s).
-# A 90s cold start is about $0.019. A warm 4-step image is well under $0.01.
+# Free ads. T4 is $0.000150/s. 0.1 rupee is about $0.0012, so only ~8 seconds of T4.
+# SD-Turbo is 1 step at 512. A warm image can land near that. A cold start is still
+# about 0.2 rupee, which is as low as Modal goes. Flux cannot.
 @app.cls(
     image=image,
-    gpu="L4",
+    gpu="T4",
     volumes={"/cache": weights},
-    timeout=600,
-    startup_timeout=900,
+    timeout=180,
+    startup_timeout=600,
     scaledown_window=2,
     max_containers=1,
     secrets=[hf_secret],
 )
 @modal.concurrent(max_inputs=1)
-class Flux3KleinFast(_KleinBody):
-    """Same weights as Flux3Klein, but pinned to L4 and a small canvas."""
+class SdTurboFree:
+    @modal.enter()
+    def load(self) -> None:
+        if not Path(SD_TURBO_MARKER).exists():
+            raise RuntimeError("SD-Turbo weights missing. Run: modal run modal_app.py::cache_weights")
+
+        import torch
+        from diffusers import AutoPipelineForText2Image
+
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
+        pipe = AutoPipelineForText2Image.from_pretrained(
+            SD_TURBO_DIR,
+            torch_dtype=torch.float16,
+            local_files_only=True,
+        )
+        pipe.to("cuda")
+        try:
+            pipe.set_progress_bar_config(disable=True)
+        except Exception:
+            pass
+        from diffusers import AutoPipelineForImage2Image
+
+        self.pipe = pipe
+        self.i2i = AutoPipelineForImage2Image.from_pipe(pipe)
+        print("[load] sd-turbo on T4")
 
     @modal.method()
     def generate(
@@ -409,35 +451,51 @@ class Flux3KleinFast(_KleinBody):
         width: int,
         height: int,
         ref_b64: Optional[List[str]] = None,
-        num_steps: int = FREE_STEPS,
+        num_steps: int = 1,
     ) -> None:
         import torch
 
         t0 = time.perf_counter()
         try:
-            num_steps = FREE_STEPS
-            try:
-                png_bytes = self._png(prompt, width, height, ref_b64, num_steps)
-            except RuntimeError as oom:
-                if "out of memory" not in str(oom).lower():
-                    raise
-                torch.cuda.empty_cache()
-                print(f"[job {job_id[:8]}] L4 OOM at {width}x{height}, retry 512")
-                png_bytes = self._png(prompt, 512, 512, ref_b64, num_steps)
-            t_gen = time.perf_counter() - t0
+            width = max(64, int(width) // 64 * 64)
+            height = max(64, int(height) // 64 * 64)
+            generator = torch.Generator(device="cuda")
+            generator.manual_seed(int.from_bytes(os.urandom(8), "little") % (2**63 - 1))
+            refs = decode_ref_images(ref_b64) if ref_b64 else None
+            with torch.inference_mode():
+                if refs:
+                    out = self.i2i(
+                        prompt=prompt,
+                        image=refs[0],
+                        strength=0.6,
+                        num_inference_steps=2,
+                        guidance_scale=0.0,
+                        generator=generator,
+                    )
+                else:
+                    out = self.pipe(
+                        prompt=prompt,
+                        num_inference_steps=1,
+                        guidance_scale=0.0,
+                        width=width,
+                        height=height,
+                        generator=generator,
+                    )
+                picture = out.images[0]
+            buffer = io.BytesIO()
+            picture.save(buffer, format="PNG", compress_level=1)
             store[job_id] = {
                 "ok": True,
-                "png": base64.b64encode(png_bytes).decode("ascii"),
+                "png": base64.b64encode(buffer.getvalue()).decode("ascii"),
                 "created_at": time.time(),
             }
-            n_ref = len(ref_b64) if ref_b64 else 0
             print(
-                f"[job {job_id[:8]}] cheap generate={t_gen:.2f}s  "
-                f"size={width}x{height}  refs={n_ref}  steps={num_steps}  gpu=L4"
+                f"[job {job_id[:8]}] sd-turbo {time.perf_counter()-t0:.2f}s  "
+                f"{width}x{height}  refs={1 if refs else 0}  gpu=T4"
             )
         except Exception as e:
             store[job_id] = {"ok": False, "created_at": time.time()}
-            print(f"[job {job_id[:8]}] CHEAP FAILED after {time.perf_counter()-t0:.2f}s: {e}")
+            print(f"[job {job_id[:8]}] TURBO FAILED after {time.perf_counter()-t0:.2f}s: {e}")
         finally:
             stats["pending"] = max(0, pending_count() - 1)
 
@@ -470,7 +528,7 @@ def submit(body: dict):
     if pending_count() >= MAX_PENDING:
         return JSONResponse({"error": "Too many pending jobs. Try again shortly."}, status_code=429)
 
-    # 4 steps = cheap L4 path. 50 steps = quality path on a big GPU.
+    # 4 steps = ad image on T4 (SD-Turbo, 1 step). 50 steps = Flux on a big GPU.
     cheap = num_steps == FREE_STEPS
     width, height = (FREE_SIZES if cheap else SIZES)[ratio]
 
@@ -480,13 +538,18 @@ def submit(body: dict):
         if cleaned:
             ref_b64 = cleaned
 
-    final_prompt = caption_with_refs(prompt, len(ref_b64) if ref_b64 else 0, STYLES[style])
-
     job_id = str(uuid.uuid4())
     stats["pending"] = pending_count() + 1
 
-    runner = Flux3KleinFast() if cheap else Flux3Klein()
-    runner.generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)
+    if cheap:
+        style_suffix = STYLES.get(style) or ""
+        short = normalize_prompt((prompt + " " + style_suffix).strip())
+        if len(short) > 400:
+            short = short[:400].rsplit(" ", 1)[0]
+        SdTurboFree().generate.spawn(job_id, short, width, height, ref_b64[:1] if ref_b64 else None, 1)
+    else:
+        final_prompt = caption_with_refs(prompt, len(ref_b64) if ref_b64 else 0, STYLES[style])
+        Flux3Klein().generate.spawn(job_id, final_prompt, width, height, ref_b64, num_steps)
 
     return JSONResponse({"job_id": job_id})
 

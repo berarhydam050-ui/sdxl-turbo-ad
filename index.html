@@ -101,7 +101,7 @@
 
         <section class="glass-card bento-action">
           <button class="btn primary spring" id="btn-generate" type="button">Generate · Fast · 2 ★</button>
-          <p class="pay-note">Stars only. Fast is 2. Fifty-step is 4. No free runs.</p>
+          <p class="pay-note">Stars still apply. A full-screen Monetag ad plays before each image.</p>
           <p id="status" role="status" aria-live="polite"></p>
         </section>
 
@@ -184,6 +184,19 @@
   </aside>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script>
+  try {
+    var __d = Object.getOwnPropertyDescriptor(Document.prototype, "currentScript");
+    if (__d && __d.configurable && __d.get) {
+      var __g = __d.get;
+      Object.defineProperty(Document.prototype, "currentScript", { configurable: true, get: function () {
+        var c = __g.call(this);
+        return c || this.querySelector("script[data-zone][data-sdk]") || null;
+      }});
+    }
+  } catch (e) {}
+  </script>
+  <script src="/api/ad-sdk.js" data-zone="12397152" data-sdk="show_12397152" referrerpolicy="origin"></script>
   <script src="/app.js"></script>
 </body>
 </html>

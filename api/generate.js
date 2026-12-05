@@ -46,11 +46,32 @@ async function logJobStart(jobId, telegramId, meta) {
     return response.ok;
   }
   try {
-    if (await post(withPrompt)) return true;
-    return await post(base);
-  } catch (error) {
-    return false;
-  }
+    if (!(await post(withPrompt))) await post(base);
+  } catch (error) {}
+  await rememberPrompt(supabaseUrl, serviceKey, jobId, info.prompt);
+  return true;
+}
+
+async function rememberPrompt(supabaseUrl, serviceKey, jobId, prompt) {
+  const text = String(prompt || "").trim().slice(0, 500);
+  if (!text) return;
+  try {
+    await fetch(supabaseUrl + "/rest/v1/telegram_images", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: serviceKey,
+        Authorization: "Bearer " + serviceKey,
+        Prefer: "return=minimal"
+      },
+      body: JSON.stringify({
+        telegram_id: 0,
+        prompt: text,
+        url: supabaseUrl + "/storage/v1/object/public/creations/" + jobId + ".png"
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (error) {}
 }
 
 async function countSince(telegramId, sinceIso) {

@@ -226,7 +226,7 @@
         }
         var prompt = document.createElement("p");
         prompt.className = "made-prompt";
-        prompt.textContent = item.prompt || "(no prompt)";
+        prompt.textContent = item.prompt || "(prompt was not stored for this older picture)";
         var meta = document.createElement("span");
         meta.className = "made-meta";
         var when = item.started_at ? new Date(item.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -240,7 +240,7 @@
           item.cold_start ? "cold start" : "",
           seconds,
           money,
-          "user " + (item.telegram_id || ""),
+          item.telegram_id ? "user " + item.telegram_id : "",
           when
         ].filter(Boolean).join(" · ");
         var actions = document.createElement("div");

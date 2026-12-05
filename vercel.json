@@ -43,7 +43,7 @@
       "maxDuration": 15
     },
     "api/costs.js": {
-      "maxDuration": 15
+      "maxDuration": 60
     },
     "api/reward.js": {
       "maxDuration": 15

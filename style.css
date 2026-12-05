@@ -219,6 +219,7 @@ textarea:focus { outline: none; border-color: rgba(47, 191, 160, 0.7); }
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms;
 }
 .btn.primary { background: var(--accent); color: var(--ink); }
+.btn.quiet { background: transparent; color: var(--danger); border: 1px solid var(--line2); }
 .btn.pack {
   background: transparent;
   color: var(--text);
@@ -372,12 +373,14 @@ textarea:focus { outline: none; border-color: rgba(47, 191, 160, 0.7); }
 .cost-card { padding: 12px; }
 .cost-k, .cost-meta { font-size: 11px; color: var(--muted); }
 .cost-v { font-size: 18px; font-weight: 700; color: var(--signal); margin: 4px 0; font-variant-numeric: tabular-nums; }
-.activity-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-.activity-card { display: flex; gap: 10px; align-items: center; padding: 10px; }
-.activity-card img { width: 72px; height: 72px; object-fit: cover; border-radius: 14px; background: #000; flex: none; }
-.activity-card p { font-size: 14px; line-height: 1.35; }
-.activity-card span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
-.activity-empty { color: var(--muted); padding: 8px 2px 12px; }
+.made-list { display: flex; flex-direction: column; gap: 14px; }
+.made-card { padding: 12px; }
+.made-card img { width: 100%; max-height: 420px; object-fit: contain; border-radius: 16px; background: #000; display: block; }
+.made-card .made-prompt { margin-top: 10px; font-size: 15px; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+.made-card .made-meta { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.made-actions { display: flex; gap: 8px; margin-top: 10px; }
+.made-actions .btn { flex: 1; width: auto; }
+.made-empty { color: var(--muted); padding: 8px 2px 12px; }
 .cost-bar { width: 18px; min-width: 18px; background: var(--signal); border-radius: 4px 4px 0 0; }
 .chart-empty { color: var(--muted); margin: auto; font-size: 12px; }
 .cost-table-wrap { overflow-x: auto; padding: 8px; }

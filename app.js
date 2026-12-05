@@ -136,6 +136,7 @@
       var view = document.getElementById(tab.dataset.view);
       if (view) view.classList.add("on");
       if (tab.dataset.view === "gallery") loadGallery();
+      if (tab.dataset.view === "made") loadMade();
       if (tab.dataset.view === "costs") loadCosts();
     };
   });
@@ -148,6 +149,8 @@
       if (d && d.unlimited) {
         var t = document.getElementById("tab-costs");
         if (t) t.hidden = false;
+        var madeTab = document.getElementById("tab-made");
+        if (madeTab) madeTab.hidden = false;
       }
     }).catch(function () {});
   }
@@ -176,49 +179,107 @@
       });
     }).catch(function () {});
   }
+  function downloadMade(url) {
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (tg && typeof tg.downloadFile === "function") {
+      tg.downloadFile({ url: url, file_name: "stillframe.png" }, function () {});
+      return;
+    }
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "stillframe.png";
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.click();
+  }
+  function loadMade() {
+    var initData = readLaunchData();
+    var list = document.getElementById("made-list");
+    if (!initData || !list) return;
+    fetch("/api/made", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
+      list.replaceChildren();
+      if (!d || d.ready === false) {
+        var need = document.createElement("p");
+        need.className = "made-empty";
+        need.textContent = "The list is not ready yet. Run the database update, then make one new picture.";
+        list.appendChild(need);
+        return;
+      }
+      var items = d.items || [];
+      if (!items.length) {
+        var none = document.createElement("p");
+        none.className = "made-empty";
+        none.textContent = "Nobody has made a picture yet.";
+        list.appendChild(none);
+        return;
+      }
+      items.forEach(function (item) {
+        var card = document.createElement("article");
+        card.className = "glass-card made-card";
+        if (item.image_url) {
+          var pic = document.createElement("img");
+          pic.alt = item.prompt || "Generated picture";
+          pic.src = item.image_url;
+          card.appendChild(pic);
+        }
+        var prompt = document.createElement("p");
+        prompt.className = "made-prompt";
+        prompt.textContent = item.prompt || "(no prompt)";
+        var meta = document.createElement("span");
+        meta.className = "made-meta";
+        var when = item.started_at ? new Date(item.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+        var money = item.estimated_usd != null ? "$" + Number(item.estimated_usd).toFixed(4) : "";
+        var seconds = item.duration_sec != null ? item.duration_sec + "s" : "";
+        meta.textContent = [
+          item.mode === "hq" ? "HQ" : (item.mode ? "Fast" : ""),
+          item.style || "",
+          item.ratio || "",
+          item.status || "",
+          item.cold_start ? "cold start" : "",
+          seconds,
+          money,
+          "user " + (item.telegram_id || ""),
+          when
+        ].filter(Boolean).join(" · ");
+        var actions = document.createElement("div");
+        actions.className = "made-actions";
+        if (item.image_url) {
+          var save = document.createElement("button");
+          save.type = "button";
+          save.className = "btn primary";
+          save.textContent = "Download";
+          save.onclick = function () { downloadMade(item.image_url); };
+          actions.appendChild(save);
+        }
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn quiet";
+        remove.textContent = "Delete";
+        remove.onclick = function () {
+          if (!window.confirm("Delete this picture?")) return;
+          remove.disabled = true;
+          fetch("/api/made", {
+            method: "DELETE",
+            headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
+            body: JSON.stringify({ job_id: item.job_id })
+          }).then(function (r) { return r.json(); }).then(function (out) {
+            if (out && out.ok) card.remove();
+            else remove.disabled = false;
+          }).catch(function () { remove.disabled = false; });
+        };
+        actions.appendChild(remove);
+        card.appendChild(prompt);
+        card.appendChild(meta);
+        card.appendChild(actions);
+        list.appendChild(card);
+      });
+    }).catch(function () {});
+  }
   function loadCosts() {
     var initData = readLaunchData();
     if (!initData) return;
     fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.owner) return;
-      var list = document.getElementById("activity-list");
-      if (list) {
-        list.replaceChildren();
-        if (d.activity_ready === false) {
-          var need = document.createElement("p");
-          need.className = "activity-empty";
-          need.textContent = "The list is not ready yet. New pictures will appear here after the database update.";
-          list.appendChild(need);
-        } else {
-          var made = d.recent || [];
-          if (!made.length) {
-            var none = document.createElement("p");
-            none.className = "activity-empty";
-            none.textContent = "Nobody has made a picture yet.";
-            list.appendChild(none);
-          }
-          made.forEach(function (r) {
-            var card = document.createElement("article");
-            card.className = "glass-card activity-card";
-            if (r.image_url) {
-              var pic = document.createElement("img");
-              pic.alt = "";
-              pic.src = r.image_url;
-              card.appendChild(pic);
-            }
-            var copy = document.createElement("div");
-            var title = document.createElement("p");
-            title.textContent = r.prompt || "(no prompt)";
-            var meta = document.createElement("span");
-            var when = r.started_at ? new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-            meta.textContent = [r.mode === "hq" ? "HQ" : (r.mode ? "Fast" : ""), r.style || "", r.ratio || "", r.status || "", "user " + (r.telegram_id || ""), when].filter(Boolean).join(" · ");
-            copy.appendChild(title);
-            copy.appendChild(meta);
-            card.appendChild(copy);
-            list.appendChild(card);
-          });
-        }
-      }
       document.getElementById("stat-today-usd").textContent = "$" + (d.today && d.today.usd != null ? Number(d.today.usd).toFixed(4) : "0.0000");
       document.getElementById("stat-today-meta").textContent = (d.today_label ? d.today_label + " · " : "") + (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
       document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");

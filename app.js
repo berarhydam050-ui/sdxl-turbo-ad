@@ -198,20 +198,22 @@
     if (!initData || !list) return;
     fetch("/api/made", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       list.replaceChildren();
-      if (!d || d.ready === false) {
-        var need = document.createElement("p");
-        need.className = "made-empty";
-        need.textContent = "The list is not ready yet. Run the database update, then make one new picture.";
-        list.appendChild(need);
-        return;
-      }
+      if (!d) return;
       var items = d.items || [];
       if (!items.length) {
         var none = document.createElement("p");
         none.className = "made-empty";
-        none.textContent = "Nobody has made a picture yet.";
+        none.textContent = d.ready === false
+          ? "Run the database update, then open this tab again."
+          : "Nobody has made a picture yet.";
         list.appendChild(none);
         return;
+      }
+      if (d.ready === false) {
+        var need = document.createElement("p");
+        need.className = "made-empty";
+        need.textContent = "Pictures are here. Prompts appear after the database update.";
+        list.appendChild(need);
       }
       items.forEach(function (item) {
         var card = document.createElement("article");

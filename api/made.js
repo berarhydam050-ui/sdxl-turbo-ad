@@ -77,19 +77,21 @@ module.exports = async function handler(req, res) {
 
   if (req.method === "GET") {
     const full = "job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status,prompt,style,ratio,mode,image_url";
-    const listed = await rest("/rest/v1/generation_costs?select=" + full + "&order=started_at.desc&limit=100");
+    const basic = "job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status";
+    let listed = await rest("/rest/v1/generation_costs?select=" + full + "&order=started_at.desc&limit=100");
+    let ready = true;
     if (!listed.ok) {
-      sendJson(res, 200, {
-        owner: true,
-        ready: false,
-        items: []
-      });
+      ready = false;
+      listed = await rest("/rest/v1/generation_costs?select=" + basic + "&order=started_at.desc&limit=100");
+    }
+    if (!listed.ok) {
+      sendJson(res, 200, { owner: true, ready: false, items: [] });
       return;
     }
     const items = (Array.isArray(listed.data) ? listed.data : []).map(function (row) {
       return rowView(row, cfg.url);
     });
-    sendJson(res, 200, { owner: true, ready: true, items: items });
+    sendJson(res, 200, { owner: true, ready: ready, items: items });
     return;
   }
 

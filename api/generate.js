@@ -14,11 +14,24 @@ function indiaDayStart(now) {
   return new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - shift);
 }
 
-async function logJobStart(jobId, telegramId) {
+async function logJobStart(jobId, telegramId, meta) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceKey || !jobId) return false;
-  try {
+  const base = {
+    job_id: jobId,
+    telegram_id: telegramId,
+    status: "pending",
+    started_at: new Date().toISOString()
+  };
+  const info = meta && typeof meta === "object" ? meta : {};
+  const withPrompt = Object.assign({}, base, {
+    prompt: String(info.prompt || "").slice(0, 500),
+    style: String(info.style || "none").slice(0, 32),
+    ratio: String(info.ratio || "1:1").slice(0, 8),
+    mode: info.mode === "hq" ? "hq" : "fast"
+  });
+  async function post(row) {
     const response = await fetch(supabaseUrl + "/rest/v1/generation_costs", {
       method: "POST",
       headers: {
@@ -27,15 +40,14 @@ async function logJobStart(jobId, telegramId) {
         Authorization: "Bearer " + serviceKey,
         Prefer: "return=minimal"
       },
-      body: JSON.stringify({
-        job_id: jobId,
-        telegram_id: telegramId,
-        status: "pending",
-        started_at: new Date().toISOString()
-      }),
+      body: JSON.stringify(row),
       signal: AbortSignal.timeout(8000)
     });
     return response.ok;
+  }
+  try {
+    if (await post(withPrompt)) return true;
+    return await post(base);
   } catch (error) {
     return false;
   }
@@ -183,7 +195,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  await logJobStart(jobId, user.id);
+  await logJobStart(jobId, user.id, { prompt: prompt, style: style, ratio: ratio, mode: mode });
   sendJson(res, 200, {
     job_id: jobId,
     job_token: jobToken(jobId, user.id),

@@ -11,6 +11,11 @@ create table if not exists public.generation_costs (
   estimated_usd numeric(10, 6),
   cold_start boolean,
   status text not null default 'pending' check (status in ('pending', 'done', 'failed')),
+  prompt text not null default '',
+  style text not null default 'none',
+  ratio text not null default '1:1',
+  mode text not null default 'fast',
+  image_url text,
   created_at timestamptz not null default now()
 );
 

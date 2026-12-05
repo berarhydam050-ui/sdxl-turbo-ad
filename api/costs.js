@@ -40,13 +40,26 @@ module.exports = async function handler(req, res) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   try {
-    const listRes = await fetch(
-      supabaseUrl + "/rest/v1/generation_costs?select=job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status&order=started_at.desc&limit=50",
+    const fullSelect = "job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status,prompt,style,ratio,mode,image_url";
+    const basicSelect = "job_id,telegram_id,started_at,finished_at,duration_sec,estimated_usd,cold_start,status";
+    let activityReady = true;
+    let listRes = await fetch(
+      supabaseUrl + "/rest/v1/generation_costs?select=" + fullSelect + "&order=started_at.desc&limit=80",
       {
         headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
         signal: AbortSignal.timeout(8000)
       }
     );
+    if (!listRes.ok) {
+      activityReady = false;
+      listRes = await fetch(
+        supabaseUrl + "/rest/v1/generation_costs?select=" + basicSelect + "&order=started_at.desc&limit=80",
+        {
+          headers: { apikey: serviceKey, Authorization: "Bearer " + serviceKey },
+          signal: AbortSignal.timeout(8000)
+        }
+      );
+    }
     if (!listRes.ok) {
       sendJson(res, 502, { error: "Could not read costs" });
       return;
@@ -98,6 +111,7 @@ module.exports = async function handler(req, res) {
     }
     sendJson(res, 200, {
       owner: true,
+      activity_ready: activityReady,
       timezone: "Asia/Kolkata",
       today_label: todayLabel,
       rate_usd_per_sec: 0.000222,
@@ -105,6 +119,9 @@ module.exports = async function handler(req, res) {
       today: { images: todayCount, usd: Math.round(todayUsd * 1e6) / 1e6, cold_starts: todayCold },
       all_time: { images: totalCount, usd: Math.round(totalUsd * 1e6) / 1e6, cold_starts: allCold },
       recent: (rows || []).map(function (row) {
+        const image = typeof row.image_url === "string" && row.image_url.indexOf("https://") === 0
+          ? row.image_url.slice(0, 500)
+          : "";
         return {
           job_id: row.job_id,
           telegram_id: row.telegram_id,
@@ -113,7 +130,12 @@ module.exports = async function handler(req, res) {
           duration_sec: row.duration_sec,
           estimated_usd: row.estimated_usd,
           cold_start: row.cold_start,
-          status: row.status
+          status: row.status,
+          prompt: typeof row.prompt === "string" ? row.prompt.slice(0, 500) : "",
+          style: typeof row.style === "string" ? row.style.slice(0, 32) : "",
+          ratio: typeof row.ratio === "string" ? row.ratio.slice(0, 8) : "",
+          mode: row.mode === "hq" ? "hq" : (row.mode ? "fast" : ""),
+          image_url: image
         };
       })
     });

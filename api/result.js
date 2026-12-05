@@ -95,7 +95,7 @@ async function claimFailure(jobId, telegramId) {
   return patched.ok && Array.isArray(patched.data) && patched.data.length === 1;
 }
 
-async function finalizeCost(jobId, telegramId) {
+async function finalizeCost(jobId, telegramId, imageUrl) {
   const existing = await supabaseFetch(
     "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId) + "&status=eq.pending&select=telegram_id,started_at&limit=1"
   );
@@ -105,18 +105,30 @@ async function finalizeCost(jobId, telegramId) {
   const started = new Date(row.started_at).getTime();
   const finished = Date.now();
   const durationSec = Math.max(0.1, (finished - started) / 1000);
+  const patch = {
+    finished_at: new Date(finished).toISOString(),
+    duration_sec: Math.round(durationSec * 100) / 100,
+    estimated_usd: Math.round(durationSec * GPU_USD_PER_SEC * 1e6) / 1e6,
+    cold_start: durationSec >= COLD_THRESHOLD_SEC,
+    status: "done"
+  };
+  if (typeof imageUrl === "string" && imageUrl.indexOf("https://") === 0) patch.image_url = imageUrl.slice(0, 500);
+  const saved = await supabaseFetch(
+    "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId) + "&status=eq.pending",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify(patch)
+    }
+  );
+  if (saved.ok || !patch.image_url) return;
+  delete patch.image_url;
   await supabaseFetch(
     "/rest/v1/generation_costs?job_id=eq." + encodeURIComponent(jobId) + "&status=eq.pending",
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
-      body: JSON.stringify({
-        finished_at: new Date(finished).toISOString(),
-        duration_sec: Math.round(durationSec * 100) / 100,
-        estimated_usd: Math.round(durationSec * GPU_USD_PER_SEC * 1e6) / 1e6,
-        cold_start: durationSec >= COLD_THRESHOLD_SEC,
-        status: "done"
-      })
+      body: JSON.stringify(patch)
     }
   );
 }
@@ -240,8 +252,7 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  await finalizeCost(jobId, user.id);
-  sendJson(res, 200, {
-    url: cfg.supabaseUrl + "/storage/v1/object/public/creations/" + path
-  });
+  const imageUrl = cfg.supabaseUrl + "/storage/v1/object/public/creations/" + path;
+  await finalizeCost(jobId, user.id, imageUrl);
+  sendJson(res, 200, { url: imageUrl });
 };

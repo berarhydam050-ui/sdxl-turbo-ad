@@ -35,7 +35,7 @@
     <nav class="tabs" aria-label="Workspace">
       <button class="tab on" data-view="create" type="button">Create</button>
       <button class="tab" data-view="gallery" type="button">Gallery</button>
-      <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Costs</button>
+      <button class="tab" data-view="costs" type="button" id="tab-costs" hidden>Activity</button>
     </nav>
 
     <main class="view on" id="create">
@@ -131,7 +131,9 @@
       <div class="empty" id="empty">No saved images yet</div>
     </section>
 
-    <section class="view" id="costs" aria-label="Costs">
+    <section class="view" id="costs" aria-label="Activity">
+      <div class="field-label">What people made</div>
+      <div id="activity-list" class="activity-list"></div>
       <div class="cost-stats" id="cost-stats">
         <div class="glass-card cost-card">
           <div class="cost-k">Today (IST)</div>

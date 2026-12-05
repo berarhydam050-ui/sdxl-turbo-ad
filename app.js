@@ -181,6 +181,44 @@
     if (!initData) return;
     fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.owner) return;
+      var list = document.getElementById("activity-list");
+      if (list) {
+        list.replaceChildren();
+        if (d.activity_ready === false) {
+          var need = document.createElement("p");
+          need.className = "activity-empty";
+          need.textContent = "The list is not ready yet. New pictures will appear here after the database update.";
+          list.appendChild(need);
+        } else {
+          var made = d.recent || [];
+          if (!made.length) {
+            var none = document.createElement("p");
+            none.className = "activity-empty";
+            none.textContent = "Nobody has made a picture yet.";
+            list.appendChild(none);
+          }
+          made.forEach(function (r) {
+            var card = document.createElement("article");
+            card.className = "glass-card activity-card";
+            if (r.image_url) {
+              var pic = document.createElement("img");
+              pic.alt = "";
+              pic.src = r.image_url;
+              card.appendChild(pic);
+            }
+            var copy = document.createElement("div");
+            var title = document.createElement("p");
+            title.textContent = r.prompt || "(no prompt)";
+            var meta = document.createElement("span");
+            var when = r.started_at ? new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+            meta.textContent = [r.mode === "hq" ? "HQ" : (r.mode ? "Fast" : ""), r.style || "", r.ratio || "", r.status || "", "user " + (r.telegram_id || ""), when].filter(Boolean).join(" · ");
+            copy.appendChild(title);
+            copy.appendChild(meta);
+            card.appendChild(copy);
+            list.appendChild(card);
+          });
+        }
+      }
       document.getElementById("stat-today-usd").textContent = "$" + (d.today && d.today.usd != null ? Number(d.today.usd).toFixed(4) : "0.0000");
       document.getElementById("stat-today-meta").textContent = (d.today_label ? d.today_label + " · " : "") + (d.today && d.today.images || 0) + " images · " + (d.today && d.today.cold_starts || 0) + " cold";
       document.getElementById("stat-all-usd").textContent = "$" + (d.all_time && d.all_time.usd != null ? Number(d.all_time.usd).toFixed(4) : "0.0000");

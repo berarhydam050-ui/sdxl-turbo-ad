@@ -30,10 +30,13 @@ async function rest(path, options) {
   return { ok: response.ok, status: response.status, data: data };
 }
 
-function rowView(row) {
-  const image = typeof row.image_url === "string" && row.image_url.indexOf("https://") === 0
+function rowView(row, base) {
+  let image = typeof row.image_url === "string" && row.image_url.indexOf("https://") === 0
     ? row.image_url.slice(0, 500)
     : "";
+  if (!image && row.status === "done" && UUID_RE.test(String(row.job_id || ""))) {
+    image = base + "/storage/v1/object/public/creations/" + row.job_id + ".png";
+  }
   return {
     job_id: row.job_id,
     telegram_id: row.telegram_id,
@@ -83,7 +86,9 @@ module.exports = async function handler(req, res) {
       });
       return;
     }
-    const items = (Array.isArray(listed.data) ? listed.data : []).map(rowView);
+    const items = (Array.isArray(listed.data) ? listed.data : []).map(function (row) {
+      return rowView(row, cfg.url);
+    });
     sendJson(res, 200, { owner: true, ready: true, items: items });
     return;
   }

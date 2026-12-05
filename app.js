@@ -196,7 +196,7 @@
     var initData = readLaunchData();
     var list = document.getElementById("made-list");
     if (!initData || !list) return;
-    fetch("/api/made", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
+    fetch("/api/costs", { headers: authHeaders(initData) }).then(function (r) { return r.json(); }).then(function (d) {
       list.replaceChildren();
       if (!d) return;
       var items = d.items || [];
@@ -260,7 +260,7 @@
         remove.onclick = function () {
           if (!window.confirm("Delete this picture?")) return;
           remove.disabled = true;
-          fetch("/api/made", {
+          fetch("/api/costs", {
             method: "DELETE",
             headers: Object.assign({ "Content-Type": "application/json" }, authHeaders(initData)),
             body: JSON.stringify({ job_id: item.job_id })

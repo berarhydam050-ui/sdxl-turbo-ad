@@ -45,9 +45,6 @@
     "api/costs.js": {
       "maxDuration": 15
     },
-    "api/made.js": {
-      "maxDuration": 15
-    },
     "api/reward.js": {
       "maxDuration": 15
     },

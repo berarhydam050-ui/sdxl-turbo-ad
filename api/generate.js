@@ -74,6 +74,30 @@ async function rememberPrompt(supabaseUrl, serviceKey, jobId, prompt) {
   } catch (error) {}
 }
 
+async function countPending(telegramId, sinceIso) {
+  const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) return false;
+  try {
+    const response = await fetch(
+      supabaseUrl + "/rest/v1/generation_costs?telegram_id=eq." + telegramId +
+        "&status=eq.pending&started_at=gte." + encodeURIComponent(sinceIso) + "&select=job_id&limit=1",
+      {
+        headers: {
+          apikey: serviceKey,
+          Authorization: "Bearer " + serviceKey
+        },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    if (!response.ok) return false;
+    const rows = await response.json();
+    return Array.isArray(rows) && rows.length > 0;
+  } catch (error) {
+    return false;
+  }
+}
+
 async function countSince(telegramId, sinceIso) {
   const supabaseUrl = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -137,6 +161,12 @@ module.exports = async function handler(req, res) {
       sendJson(res, 429, { error: "Daily generation limit reached." });
       return;
     }
+  }
+
+  const already = await countPending(user.id, new Date(Date.now() - 4 * 60 * 1000).toISOString());
+  if (already) {
+    sendJson(res, 429, { error: "Your last picture is still being made. Wait for it to finish." });
+    return;
   }
 
   const body = parseBody(req);

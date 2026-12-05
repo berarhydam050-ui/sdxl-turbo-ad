@@ -443,8 +443,8 @@ class Flux3Klein(_KleinBody):
     volumes={"/cache": weights},
     timeout=120,
     startup_timeout=300,
-    scaledown_window=1,  # shut down ASAP after last job (Modal bills idle GPU time)
-    max_containers=1,
+    scaledown_window=15,
+    max_containers=2,
     secrets=[hf_secret],
 )
 @modal.concurrent(max_inputs=1)
